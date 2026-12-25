@@ -6,6 +6,7 @@ import { activeOp, db, digest, getOp, setPhase, SETTLED, type Op } from "./db.ts
 import { assertDomain, checkDomains, keepDomains, reserveDomains, type DomainOwner } from "./domains.ts";
 import { step } from "./failpoints.ts";
 import { underLease } from "./leases.ts";
+import { uploadId } from "./grants.ts";
 import { checkAccepting, idOf, track, view } from "./releases.ts";
 import type { Asked, Handler } from "./requests.ts";
 import { assertDomainFree, hasCertificate, publishRoutes } from "./routes.ts";
@@ -108,6 +109,7 @@ function accept({ body, held, client, path }: Asked, ref: AppRef) {
       const manifest = checkManifest(body.spec, body.files);
       if (live && live.spec === spec && complete(live)) return { op: live };
       plan = changes(live, manifest);
+      if (body.upload !== undefined) body.upload = uploadId(ref, body.upload);
       checkArchive(plan, body);
     } else {
       if (!live) throw new Refused(404, `${ref.app} does not exist`);

@@ -49,9 +49,9 @@ Database queries, the debug functions (off unless a test turns them on), what a 
 
 ## Known limits
 
-- **A CI key gives access to the data of every app on the server.** New code for an app can read that app's data, and one key can deploy all apps. `ci add` now says so.
+- **A CI key gives access to the data of every app on the server.** New code for an app can read that app's data, and one key can deploy all apps. `ci add` now says so. Server grants, added after this audit, limit a token to its own stacks.
 - **Apps have no memory limit unless you set `memory`.** One that uses too much can slow the others down.
-- **Builds share a cache.** A Dockerfile from one project can affect the cached files of another. All projects on one server must trust each other.
+- **Builds share a cache.** A Dockerfile from one project can affect the cached files of another. All projects on one server must trust each other. Server grants, added after this audit, keep the uploads, image tags, cache mounts and cached steps of each stage apart.
 - **Copies of data contain personal data too**: the last three snapshots of each app, until newer ones replace them or you delete the app, and every copy made by `--undo`, **until you delete it**. The command prints where that copy is.
 - **Renaming a volume starts the app with an empty one.** The old one stays on the server.
 - **An old container that you start by hand after the move** runs next to the new one, with its own old data.

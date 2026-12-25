@@ -3,6 +3,7 @@ import { containerLogs } from "./container-logs.ts";
 import { currentOf, db, type Op } from "./db.ts";
 import { containerOf } from "./docker.ts";
 import { sourceOf } from "./failed-logs.ts";
+import { asClient, requireStage } from "./grants.ts";
 import { job, latest, operation, runOf, type Run } from "./job-state.ts";
 import { checkOwner } from "./stack-names.ts";
 import { idOf } from "./releases.ts";
@@ -135,6 +136,7 @@ let followers = 0;
 export const logs: Handler = ({ method, path, query, request, project }) => {
   if (method !== "GET" || path !== "/logs") throw new Refused(404, "Use GET /logs.");
   const opts = options(query);
+  requireStage(opts.ref);
   const live = currentOf(opts.app);
   let archive: { lines: string } | null = null;
   const isJob = !!job(opts.app);
@@ -178,6 +180,7 @@ export const logs: Handler = ({ method, path, query, request, project }) => {
       let record: LogRecord;
       try {
         const next = await records.next();
+        if (follow) asClient(request, () => requireStage(opts.ref));
         record = next.done ? { end: true } : next.value;
       } catch (e) {
         record = { error: e instanceof Refused ? e.message : "The Docker log was interrupted. Try again." };

@@ -1,5 +1,5 @@
 import * as Alchemy from "alchemy";
-import * as Vps from "alchemy-vps";
+import * as Vps from "@ternetin/alchemy-vps";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 

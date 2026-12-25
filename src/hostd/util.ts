@@ -1,10 +1,7 @@
 import { closeSync, fchmodSync, fchownSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { lastMessage } from "../messages.ts";
 
-/** A request that is refused with a reason the user can act on. */
-export class Refused extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
-}
+export { Refused } from "./requests.ts";
 
 /** Never pass settings of an app here: they can hold secrets. */
 export const log = (...args: unknown[]) => console.log(...args);

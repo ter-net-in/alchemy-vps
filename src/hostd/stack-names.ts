@@ -1,5 +1,6 @@
 import { validProject, type StackOwner } from "../protocol.ts";
 import { db, SETTLED } from "./db.ts";
+import { requireStage } from "./grants.ts";
 import { Refused } from "./util.ts";
 
 export function checkProject(project: unknown): asserts project is string {
@@ -18,6 +19,7 @@ export function ownerOf(stack: string, stage: string) {
 
 /** Check before reading a stage, taking its lease or writing under it. A missing project means an old client. */
 export function checkOwner(stack: string, stage: string, project: string | null) {
+  requireStage({ stack, stage });
   if (project !== null) checkProject(project);
   const owner = ownerOf(stack, stage);
   if (owner && owner.project !== project) {

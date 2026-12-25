@@ -36,7 +36,7 @@ KillMode=mixed
 NoNewPrivileges=yes
 ProtectSystem=full
 ReadWritePaths=/etc/caddy/avps
-ProtectHome=yes
+ProtectHome=read-only
 PrivateTmp=yes
 
 [Install]

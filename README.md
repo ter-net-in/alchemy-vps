@@ -17,21 +17,18 @@ This is an independent project, not an official Alchemy product.
 - **No independent security review.** [What our own audit found](docs/audit.md).
 - An app with `strategy: "replace"`, the only one so far, is away for about a second during a release. Visitors see a maintenance page.
 - One server per stack. No Swarm, Kubernetes or autoscaling.
-- Everyone who can deploy to a server can reach the data of every app on it. Only share a server with people you trust.
+- Everyone who can deploy to a server can reach the data of every app on it, unless you turn on [server grants](#server-grants). These are new. Apps still share one machine, so only share a server with people you trust.
 - Alchemy v2 is a beta, so this package works with [exact versions](#alchemy-and-effect-versions) of it.
 
 More in [what does not work yet](docs/spec.md#what-does-not-work-yet).
 
 ## Install
 
-You need [Bun](https://bun.sh), and a server with Docker or a [new Ubuntu or Debian server](#an-empty-server). The package is not on npm yet. Pack it once and keep the copy in your project:
+You need [Bun](https://bun.sh), and a server with Docker or a [new Ubuntu or Debian server](#an-empty-server). The package is [`@ternetin/alchemy-vps`](https://www.npmjs.com/package/@ternetin/alchemy-vps) on npm.
 
-```sh
-git clone https://github.com/ter-net-in/alchemy-vps && cd alchemy-vps
-bun install && bun pm pack --filename /path/to/your/project/vendor/alchemy-vps.tgz
-```
+Copy the dependencies from [the example's `package.json`](examples/github-actions/package.json) to your project, because Alchemy and Effect need [exact versions](#alchemy-and-effect-versions). Run `bun install` and commit `bun.lock`. The package is TypeScript source: if you check types, use Bun's [usual `tsconfig.json`](https://bun.sh/docs/typescript), which has `allowImportingTsExtensions`.
 
-Add the versions from [the example's `package.json`](examples/github-actions/package.json) to your project and run `bun install` there. Commit `vendor` and `bun.lock`.
+The command `alchemy-vps` comes from this package, so run it with `bunx` from your project's folder, after installing. Elsewhere, `bunx alchemy-vps` would look on npm for a different package with that name.
 
 ## Use
 
@@ -44,7 +41,7 @@ Caddy runs in a container: `init` starts one, or uses yours if it has `network_m
 ```ts
 // alchemy.run.ts
 import * as Alchemy from "alchemy";
-import * as Vps from "alchemy-vps";
+import * as Vps from "@ternetin/alchemy-vps";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 
@@ -132,6 +129,51 @@ Use names like `backend` or `worker-2`. The app's last name in Alchemy becomes i
 Both limits are optional. `memory` accepts whole MiB or GiB (`6m` minimum, up to the server's RAM) with no extra swap. `cpus` limits CPU time in cores, from `0.01` to the server's CPU count. These limits reserve no capacity. If Linux kills a process for running out of memory, `status` reports it for that release, even after an automatic restart.
 
 Docker 29 or newer is recommended for many apps. It can allocate small subnets without changing the server's Docker configuration. See the [network and limit rules](docs/spec.md#private-networks-and-limits).
+
+### Containers and public routes
+
+```ts
+yield* Vps.App("web", {
+  source: { image: "ghcr.io/acme/app/web@sha256:..." }, // use the full digest
+  domain: "notes.example.com", port: 3000, strategy: "replace",
+  command: ["bun", "server.ts"], readOnly: true, dropCapabilities: true,
+  tmpfs: { "/tmp": { size: "16m" } },
+  externalNetworks: ["shared-db"], envFrom: ["notes"],
+  maxBody: "17MB", compress: true,
+  headers: { "Strict-Transport-Security": "max-age=31536000", Server: null },
+});
+```
+
+Jobs have the same container settings. `command` replaces CMD and keeps the entrypoint. `readOnly` leaves volumes and tmpfs writable. Each tmpfs needs a size in MiB or GiB (`m` or `g`). It has `nosuid,nodev,noexec`. Add `exec: true` to allow programs there. `dropCapabilities` drops all capabilities. By default only `NET_RAW` is dropped.
+
+The last two lines need a public app. Caddy limits the request body, offers zstd and gzip, sets headers and removes those set to `null`. Use literal values without placeholders. A simple handwritten site with these directives and one `reverse_proxy` needs the matching settings at take-over.
+
+### Server grants
+
+Only the owner can grant an existing Docker bridge, an env file or a registry login. Run `init` again first. Prepare **every** stack and stage, including existing ones. Give each independent deployer a separate SSH key and a random `ALCHEMY_VPS_TOKEN` (`openssl rand -hex 32`). Store the token as a CI secret. Put only its hash from `printf %s "$ALCHEMY_VPS_TOKEN" | shasum -a 256` in the file.
+
+```json
+{
+  "stages": [{
+    "stack": "Notes", "stage": "prod", "tokenHash": "<64 lower-case hex digits>",
+    "externalNetworks": ["shared-db"],
+    "envFrom": { "notes": "/etc/avps/notes.env" },
+    "registries": [{ "prefix": "ghcr.io/acme/app/", "config": "/etc/avps/docker.json" }]
+  }]
+}
+```
+
+```sh
+bunx alchemy-vps grants show owner@example.com
+bunx alchemy-vps grants set owner@example.com grants.json --dry-run
+bunx alchemy-vps grants set owner@example.com grants.json
+```
+
+These commands use root or passwordless sudo. `set` replaces `/etc/avps/grants.json`. It lists registered stages the file leaves out, including on a dry run. **Enabling grants closes the server to unlisted stages and old clients.** Deleting the file locks deploys out. Keep a copy and replace it as root to recover. Export the token for plans, deploys and commands like `logs`. Leave deploy accounts out of sudo and the Docker group.
+
+Use root-owned files, mode 0600, without links. A registry prefix ending in `/` covers a namespace. Otherwise it names one repository. Use a Docker `config.json` with an `auth` entry for that registry. Grants require named images pinned by digest or a Dockerfile. Anyone who knows the long SHA-256 digest can use a cached image, so keep secrets out of images. A `# syntax=` line in a Dockerfile is ignored. Existing bridges stay yours. Every peer can reach all listening ports there. hostd restarts an app on such a bridge within about 15 seconds after `docker stop`, so stop `avps-hostd` first for maintenance.
+
+Env files use one `NAME=value` per line. Later files win, then explicit `env`. Single-quote literal dollar signs. A file edit appears in `plan`. Rollback uses the saved values. Logs mask these values as they mask other secrets, and reading them takes the stage's token. New releases, rollbacks and manual runs need the network and env names to remain granted. A committed app or scheduled job keeps using its saved release after revocation, including after a reboot. See [server grants](docs/spec.md#server-grants) for parsing and access rules.
 
 ### Scheduled jobs
 
@@ -228,7 +270,7 @@ bunx alchemy-vps stacks deploy@example.com
 bunx alchemy-vps stacks deploy@example.com --stack Notes --stage prod --to acme/notes
 ```
 
-The second command asks before handing over the existing state, apps and data. For an automatic ID, copy the new project's ID from its refused plan. The new project needs the same state passphrase. Destroy frees the name when nothing remains. A kept volume still belongs to the project. Anyone with deploy access can hand over a name, so only share a server with people you trust.
+The second command asks before handing over the existing state, apps and data. For an automatic ID, copy the new project's ID from its refused plan. The new project needs the same state passphrase. Destroy frees the name when nothing remains. A kept volume still belongs to the project. Without server grants anyone with deploy access can hand over a name, so only share that access with people you trust.
 
 ## An empty server
 
@@ -244,7 +286,7 @@ Use the printed `deploy@…` settings from now on. Keep the root key for adminis
 
 ## Documentation
 
-- **For coding agents:** [llms.txt](llms.txt) explains how to start a project, move an existing site, or continue in a project that uses this. It is also in the package, at `node_modules/alchemy-vps/llms.txt`
+- **For coding agents:** [llms.txt](llms.txt) explains how to start a project, move an existing site, or continue in a project that uses this. It is also in the package, at `node_modules/@ternetin/alchemy-vps/llms.txt`
 - [How it works, and why](docs/spec.md)
 - [Databases](docs/databases.md): supported Postgres, MySQL and MariaDB versions, and how to load a dump
 - What was tested, and the limits: [releases, rollback and `init`](docs/results-releases.md), [builds and CI](docs/results-builds-and-ci.md), [taking over a site](docs/results-take-over.md), [Caddy in a container and x86-64](docs/results-caddy-in-a-container.md), [the audit](docs/audit.md), [the first experiments](docs/experiments.md)

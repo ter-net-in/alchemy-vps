@@ -1,9 +1,10 @@
 // UPGRADE_TO is a second project directory with its own installed dependencies and provider.
+// With UPGRADE_FROM, prepare the VM with that checkout first. This also tests upgrading hostd with init.
 import { resolve } from "node:path";
 import { Cli, ok } from "./cli.ts";
-import { api, ask, assert, REPO, reset, sql, suite } from "./lib.ts";
+import { api, ask, assert, cli, lease, REPO, reset, settled, sql, suite, vm } from "./lib.ts";
 
-const before = resolve(REPO);
+const before = resolve(process.env.UPGRADE_FROM || REPO);
 const after = resolve(process.env.UPGRADE_TO || REPO);
 const planted = "made-up-upgrade-secret";
 const stage = ["--stage", "prod"];
@@ -57,6 +58,25 @@ await suite("upgrade", {
     console.log("Testing", versions);
     await ok(launch(before, "pinned", ["deploy", ...stage, "--yes"]));
     await live("one");
+    if (process.env.UPGRADE_FROM) {
+      await emptyPlan();
+      const needsGrants = new Cli("new", ["plan", ...stage], { folder: `${after}/test/upgrade-stack`,
+        env: { PLANTED: planted, ALCHEMY_VPS_TOKEN: "a".repeat(64) } });
+      assert(await needsGrants.exit() !== 0 && /init/.test(needsGrants.text), "the new client accepted an old server for grants");
+      const started = () => vm("docker inspect $(docker ps -q --filter label=avps.app=Upgrade/prod/api) -f '{{.State.StartedAt}}'");
+      const was = await started();
+      await vm("cp /opt/avps/hostd.js /opt/avps-test/previous.js");
+      const init = await cli("init", "--yes");
+      assert(init.code === 0 && init.text.includes("update hostd"), init.text);
+      await settled();
+      await live("one");
+      assert(await started() === was, "upgrading restarted the app");
+      // Open the upgraded database with the previous daemon without running a second service.
+      const answer = await vm("/opt/avps/bun-* /opt/avps-test/previous.js take-over", JSON.stringify({ action: "view", domain: "unused.test" }));
+      assert(!JSON.parse(answer).error, "the previous hostd could not read the upgraded database");
+      const old = await ok(launch(before, "old-client", ["plan", ...stage]));
+      assert(/no changes/i.test(old.text), "the old client planned changes against the new hostd");
+    }
     const saved = await state();
     assert(saved.map((r) => r.fqn).join() === "api,cleanup,docs,notes", "missing saved resources");
     assert(saved[0]!.value.includes('"__sealed__"') && !JSON.stringify(saved).includes(planted), "the secret was not sealed");
@@ -100,5 +120,24 @@ await suite("upgrade", {
     assert((await sql("SELECT state FROM databases"))[0]?.state === "kept", "destroy did not keep database data");
     assert((await sql("SELECT 1 FROM volumes")).length === 1, "destroy did not keep app data");
     return versions;
+  },
+  // Clients from before server grants send everything at once and do not wait. Nothing may change for them.
+  async "2-older-clients"() {
+    await reset();
+    const held = await lease("old");
+    const once = { retry: false };
+    const all = await Promise.allSettled(Array.from({ length: 14 }, () =>
+      api.call("PUT", `/builds/upload?stack=T&stage=old&upload=${crypto.randomUUID()}&at=0`, new Uint8Array(4 << 20), once)));
+    const lost = all.flatMap((r) => r.status === "rejected" ? [String(r.reason)] : []);
+    assert(!lost.length, `${lost.length} of 14 uploads were refused: ${lost[0]}`);
+    // The build is refused for its missing upload, and not for this argument.
+    const build = { upload: crypto.randomUUID(), sha256: "", source: "e".repeat(64), args: { BUILDKIT_INLINE_CACHE: "1" }, dockerfile: "Dockerfile" };
+    const answer = await api.call("POST", "/builds/start?stack=T&stage=old", build, once).then(() => "", (e: Error) => e.message);
+    assert(/no longer has this upload/.test(answer), `a build argument was refused: ${answer}`);
+    const text = "x".repeat(40e6);
+    await api.call("PUT", "/state/stacks/T/stages/old/output", { text }, once);
+    assert((await sql("SELECT length(value) AS size FROM outputs"))[0].size > 40e6, "large state was not saved");
+    await api.call("POST", "/lease/release", held);
+    return "14 uploads at once, a BUILDKIT_ argument and 40 MB of state";
   },
 });

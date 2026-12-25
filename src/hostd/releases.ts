@@ -4,6 +4,11 @@
 import type { AppRef, AppSpec, AppStatus, Comparison, ContainerSpec, HeldLease, OpView } from "../protocol.ts";
 import { activeOp, currentOf, db, digest, getOp, isSettled, setPhase, SETTLED, type Op } from "./db.ts";
 import { assertDatabasesReady } from "./database-docker.ts";
+import { assertOptions } from "./container-options.ts";
+import { materialize, recheck } from "./release-grants.ts";
+import { requireStage } from "./grants.ts";
+import { assertRoute, proxy } from "./route-options.ts";
+import { adapt } from "./caddy.ts";
 import { assertDatabaseSettings, databasesOf } from "./database-state.ts";
 import { createContainer, ensureRunning, inspect, isRunning, ourContainers, prepareImage, removeContainer, specOf, startContainer, stopForGood } from "./docker.ts";
 import { assertDomains, checkKinds, domainsOf, keepDomains, reserveDomains } from "./domains.ts";
@@ -12,10 +17,10 @@ import { hasLog, keepFailedLog } from "./failed-logs.ts";
 import { dropImage, holdImages, sweepImages } from "./kept-images.ts";
 import { underLease } from "./leases.ts";
 import { assertLimits, outOfMemory } from "./limits.ts";
-import { assertNamesFree, assertNetworks, dropNetwork, forgetNetworks, prepareNetworks } from "./networks.ts";
+import { assertNamesFree, assertNetworks, dropNetwork, externalNetworks, forgetNetworks, NoExternalNetwork, prepareNetworks, repairBridges } from "./networks.ts";
 import { freeIfEmpty } from "./stack-names.ts";
 import { assertDomainFree, drain, hasCertificate, publishRoutes, waitHealthy } from "./routes.ts";
-import { checkMove, checkReturn, copyData, copyDataBack, dropSaved, keepsOldData, movedTo, oldAnswers, oldSite, restoreOldData, saveOldData, startOld, stopOld, stopOldAgain, takenOverBy } from "./takeover.ts";
+import { checkHandOver, checkMove, checkReturn, copyData, copyDataBack, dropSaved, keepsOldData, movedTo, oldAnswers, oldSite, restoreOldData, saveOldData, startOld, stopOld, stopOldAgain, takenOverBy } from "./takeover.ts";
 import { insist, lock, log, Refused } from "./util.ts";
 import { assertSpace, createVolumes, dropNewVolumes, dropSnapshots, needsSnapshot, pruneSnapshots, restoreSnapshot, takeSnapshot } from "./volumes.ts";
 
@@ -49,6 +54,8 @@ async function release(id: number) {
     await step("check-domain", async () => {
       if (site) await checkMove(op, site);
       if (needsCaddy(op)) await assertDomainFree(domainsOf(specOf(op)), site ? "taking over" : undefined);
+      const s = specOf(op);
+      if (s.domain && (s.headers || s.compress || s.maxBody)) await adapt(`${s.domain} {\n${proxy(s, op.port)}}\n`);
     });
     await step("networks", () => prepareNetworks(op));
     await step("get-image", async () => {
@@ -63,6 +70,9 @@ async function release(id: number) {
       setPhase(op, "created");
     });
     await step("maintenance", async () => {
+      if (site) checkHandOver(op, site.domain);
+      recheck(op, specOf(op));
+      await externalNetworks(op);
       setPhase(op, "maintenance", { old_touched: previous || site ? 1 : 0 });
       if (needsCaddy(op)) await publishRoutes();
       if (site) await drain(site.port);
@@ -107,13 +117,27 @@ async function forward(id: number) {
     // The old version must be gone before the new one can be started again after a crash.
     const previous = old(op);
     if (previous) await step("retire-old", () => removeContainer(previous));
-    await step("restart-policy", () => bringBack(op));
+    await step("restart-policy", () => bringBack(op).catch((e) => {
+      if (!(e instanceof NoExternalNetwork)) throw e;
+      log(`${op.app} is not running: ${e.message}`); // repairExternal keeps trying
+    }));
     await step("finish", async () => {
       pruneSnapshots(op);
       await forgetOldReleases(op.app, op);
       setPhase(op, "succeeded");
     });
   });
+}
+
+// Only the owner can restore this network. Let a corrected deploy through while repairExternal keeps trying.
+async function restoreLive(op: Op, live: Op) {
+  try { await bringBack(live); }
+  catch (e) {
+    if (!(e instanceof NoExternalNetwork)) throw e;
+    if (!op.error?.includes(e.message)) setPhase(op, "undoing", { error: `${op.error}. ${e.message}` });
+    return;
+  }
+  await waitHealthy(live).catch((e: Error) => log(`the old version of ${op.app} is back, but ${e.message}`));
 }
 
 async function undo(id: number) {
@@ -130,10 +154,7 @@ async function undo(id: number) {
       setPhase(op, "undoing", { restored: 1 }); // never restore twice: the old version may write from here on
     });
     await step("undo-new-volumes", () => dropNewVolumes(op));
-    if (previous) await step("undo-start-old", async () => {
-      await bringBack(previous);
-      await waitHealthy(previous).catch((e: Error) => log(`the old version of ${op.app} is back, but ${e.message}`));
-    });
+    if (previous) await step("undo-start-old", () => restoreLive(op, previous));
     if (site) await step("undo-start-old", async () => {
       await startOld(site);
       await oldAnswers(site).catch((e: Error) => log(`the old site ${site.domain} is back, but ${e.message}`));
@@ -259,10 +280,7 @@ async function keepOurs(id: number) {
       await restoreOldData(op, site);
       setPhase(op, "undoing", { restored: 1 });
     });
-    if (live) await step("keep-start", async () => {
-      await bringBack(live);
-      await waitHealthy(live).catch((e: Error) => log(`${op.app} is back, but ${e.message}`));
-    });
+    if (live) await step("keep-start", () => restoreLive(op, live));
     await step("keep-settle", () => {
       dropSaved(op);
       db.transaction(() => {
@@ -327,14 +345,18 @@ export function track(op: Op, run: (id: number) => Promise<void>) {
   running.set(op.id, exclusive(op.app, () => run(op.id)).catch((e) => log(`operation ${op.id} stopped:`, e)).finally(() => running.delete(op.id)));
 }
 
-export const CONTAINER_SETTINGS: readonly (keyof ContainerSpec)[] = ["image", "volumes", "env", "secrets", "databases", "networks", "memory", "cpus"];
-const SETTINGS: readonly (keyof AppSpec)[] = [...CONTAINER_SETTINGS, "domain", "alsoAt", "redirectFrom", "port", "health", "healthSeconds", "strategy"];
+export const CONTAINER_SETTINGS: readonly (keyof ContainerSpec)[] = [
+  "image", "volumes", "env", "secrets", "databases", "networks", "memory", "cpus",
+  "readOnly", "tmpfs", "dropCapabilities", "command", "externalNetworks", "envFrom",
+];
+const SETTINGS: readonly (keyof AppSpec)[] = [...CONTAINER_SETTINGS, "domain", "alsoAt", "redirectFrom", "port", "health", "healthSeconds", "strategy", "maxBody", "compress", "headers"];
 /** The domain and the health path end up in Caddy's config and in requests, so they are checked strictly. */
 function assertSpec(spec: AppSpec) {
   const bad = (what: string) => { throw new Refused(400, what); };
   // Never ignore a setting: the app would run without it, and nobody would know.
   for (const k of Object.keys(spec)) if (!SETTINGS.includes(k as keyof AppSpec)) bad(`this server does not know the setting "${k.slice(0, 40)}"; run \`alchemy-vps init\` again to update it`);
   assertDomains(spec);
+  assertRoute(spec);
   if (spec.domain && spec.port === undefined) bad("an app with a domain needs a port");
   if (spec.port !== undefined && (!Number.isInteger(spec.port) || spec.port < 1 || spec.port > 65535)) bad("the port must be between 1 and 65535");
   if (typeof spec.health !== "string" || !/^\/[\w\-./~%?=&]*$/.test(spec.health)) bad("health must be a path such as /health");
@@ -361,9 +383,10 @@ export function assertContainer(spec: ContainerSpec) {
   for (const [k, v] of [...Object.entries(spec.env), ...Object.entries(spec.secrets)]) if (!/^[A-Za-z_]\w*$/.test(k) || typeof v !== "string" || v.includes("\0")) bad("expected a variable name with a text value");
   for (const k of Object.keys(spec.env)) if (k in spec.secrets) bad(`"${k}" is set twice`);
   assertDatabaseSettings(spec);
+  assertOptions(spec);
 }
 
-type Request = { kind: "release"; ref: AppRef; spec: AppSpec } | { kind: "rollback"; ref: AppRef; to?: number } | { kind: "delete"; ref: AppRef } | { kind: "return"; ref: AppRef; oldData: boolean };
+type Request = { kind: "release"; ref: AppRef; spec: AppSpec; envVersion?: string } | { kind: "rollback"; ref: AppRef; to?: number } | { kind: "delete"; ref: AppRef } | { kind: "return"; ref: AppRef; oldData: boolean };
 
 export function checkAccepting() {
   if (stopping) throw new Refused(423, "hostd is restarting");
@@ -393,8 +416,8 @@ export function accept(held: readonly HeldLease[], client: string, key: string, 
     const current = currentOf(app);
     let spec = "{}", secrets: string | null = null, rollbackOf: number | null = null;
     if (request.kind === "release") {
-      const { secrets: hidden, ...rest } = request.spec;
-      [spec, secrets] = [canonical(rest), canonical(hidden)];
+      const wanted = materialize(ref, request.spec, request.envVersion);
+      [spec, secrets] = [canonical(wanted.settings), canonical(wanted.secrets)];
       // Already live: nothing is deployed again.
       if (current && current.spec === spec && current.secrets === secrets) return { op: current, fresh: false };
     } else if (request.kind === "rollback") {
@@ -403,9 +426,11 @@ export function accept(held: readonly HeldLease[], client: string, key: string, 
       if (!target) throw new Refused(404, request.to === undefined ? `${ref.app} has no earlier release to return to` : `release ${request.to} is not one of the kept releases: ${options.map((o) => o.id).join(", ") || "none"}`);
       [spec, secrets, rollbackOf] = [target.spec, target.secrets, target.id];
       assertLimits(specOf(target)); // the server may have less memory now
+      recheck(ref, specOf(target));
     } else if (request.kind === "return") {
       const site = movedTo(app);
       if (!site) throw new Refused(404, `${ref.app} was not moved from an old container`);
+      checkHandOver(ref, site.domain);
       spec = canonical({ domain: site.domain, oldData: request.oldData });
     } else if (!current) throw new Refused(404, `${ref.app} does not exist`);
     if (request.kind === "release" || request.kind === "rollback") assertNamesFree(ref, JSON.parse(spec));
@@ -444,16 +469,18 @@ export const view = (op: Op): OpView => {
 export async function waitFor(id: number, ms: number): Promise<OpView> {
   const op = getOp(id);
   if (!op) throw new Refused(404, `there is no release ${id}`);
+  requireStage(op);
   await Promise.race([running.get(id), Bun.sleep(isSettled(op) && !running.has(id) ? 0 : ms)]);
   return view(getOp(id));
 }
 export function compare(ref: AppRef, spec?: AppSpec, domains?: string[]): Comparison {
   checkKinds(appOwner(idOf(ref)), spec ? domainsOf(spec) : domains ?? []);
   const current = currentOf(idOf(ref));
-  if (!current) return { live: null, same: false };
-  if (!spec) return { live: view(current), same: false };
-  const { secrets, ...rest } = spec;
-  return { live: view(current), same: current.spec === canonical(rest) && current.secrets === canonical(secrets) };
+  const live = current && view(current);
+  if (!spec) return { live, same: false };
+  assertSpec(spec);
+  const { secrets, settings, envVersion } = materialize(ref, spec);
+  return { live, envVersion, same: !!current && current.spec === canonical(settings) && current.secrets === canonical(secrets) };
 }
 export async function status(only?: AppRef): Promise<AppStatus[]> {
   const apps = only ? [idOf(only)] : (db.query("SELECT app FROM apps ORDER BY app").all() as { app: string }[]).map((r) => r.app);
@@ -494,6 +521,22 @@ export async function recover() {
     void bringUp(app);
   }
   void insist("routes", publishRoutes);
+  setInterval(repairExternal, 15_000).unref();
+}
+
+// Docker can restart without hostd. A pruned external bridge needs its owner before Docker can start the app again.
+const checking = new Set<string>();
+function repairExternal() {
+  const apps = db.query("SELECT ops.app FROM apps JOIN ops ON current=id WHERE json_array_length(spec,'$.externalNetworks')>0").all() as { app: string }[];
+  for (const { app } of apps) {
+    if (checking.has(app)) continue;
+    checking.add(app);
+    void exclusive(app, async () => {
+      const live = currentOf(app);
+      if (!live || activeOp(app) || !specOf(live).externalNetworks?.length) return;
+      await repairBridges(live, () => bringBack(live));
+    }).catch(() => {}).finally(() => checking.delete(app));
+  }
 }
 
 /** One app that cannot start must not hold up the others, nor the release that repairs it: the lock is free between tries. */

@@ -99,9 +99,10 @@ export const host = ({ ssh, serverId, project }: HostOptions) => {
     Effect.cached(
       Effect.gen(function* () {
         if (dev) return yield* new HostdError({ message: "alchemy dev does not touch your server. Use `alchemy deploy`." });
-        const { serverId: actual, stackNames } = yield* call<Identity>("GET", "/identity");
+        const { serverId: actual, stackNames, serverGrants } = yield* call<Identity>("GET", "/identity");
         if (actual !== serverId) return yield* new HostdError({ message: `this is server ${actual}, but your code expects ${serverId}. Nothing was changed.` });
         if (!stackNames) return yield* new HostdError({ message: "This server cannot reserve stack names yet. Run `alchemy-vps init` again." });
+        if (process.env.ALCHEMY_VPS_TOKEN && !serverGrants) return yield* new HostdError({ message: "This server cannot check grants yet. Run `alchemy-vps init` again." });
         connection.project ??= yield* Effect.try({ try: () => projectId(project), catch: (e) => new HostdError({ message: inWords(e) }) });
       }),
     );

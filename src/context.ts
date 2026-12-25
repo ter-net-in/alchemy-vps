@@ -73,6 +73,7 @@ const dockerfileOf = (source: DockerfileSource) => {
 export async function listFiles(source: DockerfileSource): Promise<Listing> {
   const root = resolve(source.context);
   const dockerfile = dockerfileOf(source);
+  if (!existsSync(root)) throw new Error(`the folder ${root} does not exist`);
   if (!existsSync(join(root, dockerfile))) throw new Error(`there is no ${dockerfile} in ${root}`);
   const ignoreFile = [`${dockerfile}.dockerignore`, ".dockerignore"].find((f) => existsSync(join(root, f)));
   const tracked = git(root, "ls-files", "-z", "--cached");

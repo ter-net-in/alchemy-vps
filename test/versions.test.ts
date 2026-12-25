@@ -109,16 +109,21 @@ test("the running CLI can differ from the Alchemy imported by the stack", () => 
   expect(same.contacted, same.text).toBe(true);
 }, 60_000);
 
+test("the example installs this version", () => {
+  const example = JSON.parse(readFileSync(join(import.meta.dir, "../examples/github-actions/package.json"), "utf8"));
+  expect(example.dependencies).toMatchObject({ ...manifest.peerDependencies, [manifest.name]: manifest.version });
+});
+
 test("a project can have any name and comments, and a version that misses a module is named", () => {
   // As somebody has it who installed the package.
-  const installed = join(folder, "node_modules/alchemy-vps");
+  const installed = join(folder, "node_modules/@ternetin/alchemy-vps");
   for (const part of ["src", "package.json"]) cpSync(join(import.meta.dir, "..", part), join(installed, part), { recursive: true });
   const setAlchemy = copy("alchemy");
   copy("effect");
   writeFileSync(join(folder, "package.json"), '{ // mine\n  "name": "alchemy" }');
   writeFileSync(join(folder, "alchemy.run.ts"), `
     await import("alchemy/Output"); // the CLI is there first
-    const Vps = await import("alchemy-vps");
+    const Vps = await import("@ternetin/alchemy-vps");
     Vps.host({ ssh: "made-up.invalid", serverId: "unused" });
     console.log("the host is there");
   `);

@@ -7,6 +7,7 @@ import { activeOp, currentOf, db, type Op, type Phase } from "./db.ts";
 import { inspect, isRunning, privateIp, specOf } from "./docker.ts";
 import { domainOwner } from "./domains.ts";
 import { siteRoutes } from "./site-routes.ts";
+import { proxy } from "./route-options.ts";
 import { writeOldSite, type Takeover } from "./takeover.ts";
 import { elapsed, lock, writeDurably } from "./util.ts";
 
@@ -34,7 +35,7 @@ function render() {
     if (!domain) continue;
     check(current);
     const serve = (name: string, content: string) => sites.push(`${name} {\n${isHidden(active) ? MAINTENANCE : content}}\n`);
-    for (const name of [domain, ...alsoAt]) serve(name, `\treverse_proxy 127.0.0.1:${current.port}\n`);
+    for (const name of [domain, ...alsoAt]) serve(name, proxy(specOf(current), current.port));
     for (const name of redirectFrom) serve(name, `\tredir /* https://${domain}{uri} permanent\n`);
   }
   sites.push(...otherSites.flatMap((all) => all()));

@@ -5,6 +5,7 @@ import { createContainer, docker, inspect, removeContainer } from "./docker.ts";
 import { step } from "./failpoints.ts";
 import { logTail } from "./failed-logs.ts";
 import { restoreImage } from "./job-images.ts";
+import { recheck } from "./release-grants.ts";
 import { anyDue, boot, clock, consider, due, duration, expired, job, operation, pruneRuns, receipt, runOf, settings, wall, watched, type Run } from "./job-state.ts";
 import { outOfMemory } from "./limits.ts";
 import { log, uptime } from "./util.ts";
@@ -58,6 +59,7 @@ async function start(r: Run, op: Op) {
   }
   if (job(r.app)?.stop_at != null) return finish(r, "cancelled", 125);
   const instance = daemon();
+  if (r.key) try { recheck(op, settings(op)); } catch { return finish(r, "could not start: check the owner's grants", 125); }
   if (!instance) return finish(r, "Docker is not ready", 125);
   // From here on nobody may repeat the start, even after losing its reply. Docker can start an exited container again.
   await step("job-intent", () =>

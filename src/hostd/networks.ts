@@ -105,8 +105,41 @@ export async function sharedNetworks(op: Op) {
 
 /** Reserve address space before pulling an image, making volumes or stopping the old version. */
 export async function prepareNetworks(op: Op) {
+  await externalNetworks(op);
   await ensureNetwork(op);
   await sharedNetworks(op);
+}
+
+/** Only the owner can put this right, so nothing that must finish may wait for it. */
+export class NoExternalNetwork extends Refused {}
+
+/** Only look up the owner's bridges. Docker also accepts short IDs, so check the exact name. */
+export async function externalNetworks(op: Op) {
+  return Promise.all((specOf(op).externalNetworks ?? []).map(async (network) => {
+    const { status, body } = await docker("GET", `/networks/${network}`, undefined, [404]);
+    if (status === 404 || body.Name !== network) throw new NoExternalNetwork(409, `The granted external network ${network} is missing. Create it first.`);
+    if (body.Driver !== "bridge" || Object.keys(body.Labels ?? {}).some((key) => key.startsWith("avps.")))
+      throw new NoExternalNetwork(409, `The granted external network ${network} must be an existing Docker bridge outside hostd.`);
+    return { network, id: body.Id as string };
+  }));
+}
+
+/** A bridge can disappear while the app stays up, if somebody disconnected its endpoints first. */
+export async function repairBridges(op: Op, start: () => Promise<void>) {
+  const c = await inspect(op);
+  if (!c?.State.Running) {
+    await externalNetworks(op);
+    return step("repair-external", start);
+  }
+  const endpoints = c.NetworkSettings.Networks;
+  if (specOf(op).externalNetworks!.every((name) => endpoints[name])) return;
+  for (const { id, network } of await externalNetworks(op)) {
+    if (endpoints[network]) continue;
+    await step("repair-external", async () => {
+      await docker("POST", `/networks/${id}/connect`, { Container: c.Id, EndpointConfig: { Aliases: [] } });
+      await flush(DOCKER_ROOT);
+    });
+  }
 }
 
 export async function forgetNetworks(op: Op, forget: () => void) {

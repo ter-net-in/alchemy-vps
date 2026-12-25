@@ -6,25 +6,25 @@ This file is for a coding agent that sets up a new project with alchemy-vps, mov
 
 **Rules**
 
-- **Ask the user before anything that changes a server**: `init`, `take-over`, `rollback`, `run`, `ci add`, `ci remove`, `stacks --to`, `db delete`, `alchemy deploy`, `alchemy destroy`. First show what will change. For deploys that is `bunx alchemy plan --stage prod`. The `alchemy-vps` commands `init`, `take-over`, `rollback`, `ci` and `stacks --to` print their changes and then ask. Without a terminal they stop there and change nothing. Repeat with `--yes` only after the user agreed to that output. `run` starts a job at once. `db delete` always needs a person in a terminal.
+- **Ask the user before anything that changes a server**: `init`, `take-over`, `rollback`, `run`, `ci add`, `ci remove`, `stacks --to`, `grants set`, `db delete`, `alchemy deploy`, `alchemy destroy`. First show what will change. For deploys that is `bunx alchemy plan --stage prod`. The `alchemy-vps` commands `init`, `take-over`, `rollback`, `ci`, `grants set` and `stacks --to` print their changes and then ask. Without a terminal they stop there and change nothing. Repeat with `--yes` only after the user agreed to that output. `run` starts a job at once. `db delete` always needs a person in a terminal.
 - **There are no backups.** Say so before real data goes on a server, and ask how it will be backed up.
 - **Secrets**: never print them, commit them, or ask for them in a chat. In the stack, read them with `yield* Config.Redacted("NAME")`. Plain strings in `env` are shown in plans. Never put a secret in a Dockerfile, a build argument or a job's `command`.
 - **Always pass `--stage`**, the same one on the laptop and in CI. Run Alchemy from the same folder of the repository every time: together with the Git remote, that folder identifies the project.
 - **Use the exact `alchemy` and `effect` versions** in the `peerDependencies` of alchemy-vps, and the same `effect` version for `@effect/platform-bun` and `@effect/platform-node`. Do not update them on their own. Do not set `ALCHEMY_VPS_ALLOW_UNTESTED` unless the user accepts the risk.
 - **On the server, leave everything named `avps`** alone: containers, volumes, networks, `/etc/caddy/avps`, `/var/lib/avps`, `/opt/avps`. Change the stack and deploy instead.
-- Alchemy v2 and Effect 4 are betas, and most examples on the web are for older versions. Read the types in `node_modules/alchemy-vps/src` and `node_modules/alchemy`.
+- Alchemy v2 and Effect 4 are betas, and most examples on the web are for older versions. Read the types in `node_modules/@ternetin/alchemy-vps/src` and `node_modules/alchemy`.
 
 **A new project**
 
 1. Ask for the server (`user@host`), the domain, whether the app keeps files, and whether it needs a database. The domain's DNS must point to the server, and ports 80 and 443 must be open.
-2. Install. The package is not on npm yet, so pack a copy into the project: clone `https://github.com/ter-net-in/alchemy-vps` elsewhere, then run `bun install && bun pm pack --filename <project>/vendor/alchemy-vps.tgz` there. Copy the dependencies from the example's `package.json`, run `bun install`, and commit `vendor` and `bun.lock`.
+2. Install. The package is `@ternetin/alchemy-vps` on npm. Copy the dependencies from the example's `package.json`, run `bun install`, and commit `bun.lock`. The package is TypeScript source: if you check types, use Bun's [usual `tsconfig.json`](https://bun.sh/docs/typescript), which has `allowImportingTsExtensions`. Run `bunx alchemy-vps` only in the project's folder and after installing: elsewhere it would fetch a different npm package with that name.
 3. Prepare the server. If it already has Docker: `bunx alchemy-vps init deploy@example.com`. For a new, empty Ubuntu 24.04 or Debian 13: `bunx alchemy-vps init root@203.0.113.10 --blank`. Never use `--blank` on a server that is in use. The first connection to an unknown server needs a person in a terminal, to confirm its SSH key. `init` prints the `serverId`.
 4. Write a `Dockerfile` and a `.dockerignore` that starts with `*` and lists only what the image needs. The app listens on `0.0.0.0`, not on `localhost`, and answers its health path with a 2xx or 3xx status.
 5. Write `alchemy.run.ts`:
 
 ```ts
 import * as Alchemy from "alchemy";
-import * as Vps from "alchemy-vps";
+import * as Vps from "@ternetin/alchemy-vps";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 
@@ -70,7 +70,14 @@ export default Alchemy.Stack(
 6. The user sets `ALCHEMY_STATE_PASSPHRASE` to a long random text and keeps it in a password manager. Without it the saved state cannot be read. Set the app's own secrets in the environment too.
 7. Run `bunx alchemy plan --stage prod`, show it, and after a yes `bunx alchemy deploy --stage prod`.
 8. Check with `bunx alchemy-vps status deploy@example.com` and by opening the site. Look at the page itself: Caddy answers an unknown site with an empty page and status 200.
-9. For GitHub Actions, copy the example's workflow, then run `bunx alchemy-vps ci add deploy@example.com <name>` and follow the `gh` commands that it prints. That key can deploy to and read the data of every app on the server, so the branch needs protection.
+9. For GitHub Actions, copy the example's workflow, then run `bunx alchemy-vps ci add deploy@example.com <name>` and follow the `gh` commands that it prints. Without server grants, that key can deploy to and read the data of every app on the server, so the branch needs protection.
+
+**Use something that the server's owner already has**
+
+An app or job can join an existing Docker network (`externalNetworks`), read an env file on the server (`envFrom`) or pull from a private registry, but only after the owner grants this to its stack and stage in the server's grants file. Read [server grants](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/README.md) in the README first.
+
+- **Turning grants on closes the server to every stage that is not in the file or has no `ALCHEMY_VPS_TOKEN`.** Running apps go on, but their next deploy is refused. List every existing stage, and run `grants set … --dry-run` first: it shows which ones are missing.
+- The user makes each token, stores it as a CI secret and exports it locally. Only its hash goes into the file.
 
 **Move a site that already runs on the server**
 
@@ -97,6 +104,7 @@ This works for a site that runs in one Docker container with a published port, b
 
 - A deploy fails: the old version is live again. The error shows the command that reads the failed release's log: `bunx alchemy-vps logs <server> --stack S --stage T <name> --release N`.
 - Go back to an earlier version: `bunx alchemy-vps rollback <server> --stack S --stage T <name>`. Volumes and databases keep their newest data.
+- "Access denied" or "needs a valid ALCHEMY_VPS_TOKEN": the server uses grants. Ask the user for access. Never edit the grants to get past it.
 - "Somebody else is deploying": wait and try again. Never work around the lock.
 - The versions do not match: install the ones from the message.
 - The stack name belongs to another project: check that you run in the right folder and with the right Git remote. Do not take the name over unless the user confirms that both are the same project.

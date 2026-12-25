@@ -5,6 +5,18 @@ import type { AppSpec, ContainerSpec, VolumeSpec } from "./protocol.ts";
 import type { Providers } from "./server.ts";
 
 export interface ContainerProps {
+  /** Mount the root filesystem read-only. Volumes and tmpfs stay writable. */
+  readOnly?: boolean;
+  /** In-memory folders. Programs cannot run there unless you set exec. */
+  tmpfs?: ContainerSpec["tmpfs"];
+  /** Drop all Linux capabilities. */
+  dropCapabilities?: boolean;
+  /** Replace the image's CMD, keeping its entrypoint. Arguments are public. */
+  command?: readonly string[];
+  /** Docker networks the owner already runs on the server. */
+  externalNetworks?: readonly string[];
+  /** Names granted by the owner. Later files win, then explicit env. */
+  envFrom?: readonly string[];
   /**
    * `{ context: "." }` builds a Dockerfile on the server. Or a prebuilt image, pinned to its digest because tags can
    * move: `{ image: "ghcr.io/acme/api@sha256:..." }`.
@@ -34,6 +46,12 @@ interface AppSettings extends ContainerProps {
 }
 
 export type AppProps = AppSettings & ({
+  /** Limit the request body, for example "17MB". */
+  maxBody?: string;
+  /** Offer zstd and gzip. */
+  compress?: boolean;
+  /** Set a response header, or remove it with null. */
+  headers?: Record<string, string | null>;
   /** Must already point to the server. Caddy gets the certificate. */
   domain: string;
   /** Other domains that serve this app. */
@@ -45,6 +63,9 @@ export type AppProps = AppSettings & ({
 } | {
   /** Without a domain the app is private. */
   domain?: never;
+  maxBody?: never;
+  compress?: never;
+  headers?: never;
   alsoAt?: never;
   redirectFrom?: never;
   /** Checked directly. Omit for a worker that must stay running for ten seconds. */
@@ -65,6 +86,9 @@ export const App = Resource<App>("Vps.App");
 /** `image` is what `source` comes down to: a pinned image, or the hash of all files. */
 export function toSpec(props: AppProps, image: string): AppSpec {
   return {
+    ...(props.maxBody !== undefined && { maxBody: props.maxBody }),
+    ...(props.compress !== undefined && { compress: props.compress }),
+    ...(props.headers !== undefined && { headers: props.headers }),
     ...(props.domain === undefined ? {} : { domain: props.domain.toLowerCase() }),
     ...(props.alsoAt === undefined ? {} : { alsoAt: props.alsoAt.map((d) => d.toLowerCase()).sort() }),
     ...(props.redirectFrom === undefined ? {} : { redirectFrom: props.redirectFrom.map((d) => d.toLowerCase()).sort() }),
@@ -81,6 +105,12 @@ export function containerSpec(props: ContainerProps, image: string): ContainerSp
   return {
     image,
     volumes: props.volumes ?? [],
+    ...(props.readOnly !== undefined && { readOnly: props.readOnly }),
+    ...(props.dropCapabilities !== undefined && { dropCapabilities: props.dropCapabilities }),
+    ...(props.tmpfs !== undefined && { tmpfs: props.tmpfs }),
+    ...(props.command !== undefined && { command: props.command }),
+    ...(props.envFrom !== undefined && { envFrom: props.envFrom }),
+    ...(props.externalNetworks !== undefined && { externalNetworks: props.externalNetworks }),
     ...(props.networks !== undefined && { networks: props.networks }),
     ...(props.memory !== undefined && { memory: props.memory }),
     ...(props.cpus !== undefined && { cpus: props.cpus }),

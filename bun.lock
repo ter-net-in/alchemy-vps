@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "alchemy-vps",
+      "name": "@ternetin/alchemy-vps",
       "dependencies": {
         "tar-stream": "3.3.0",
       },

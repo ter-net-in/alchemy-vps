@@ -15,6 +15,7 @@ first() { # a failure in one group does not skip the next
   bash test/prepare.sh 3600000 >/dev/null && bun test/domains.ts || r=1
   bash test/prepare.sh 3600000 >/dev/null && bun test/static-sites.ts || r=1
   bash test/prepare.sh 3600000 >/dev/null && bun test/takeover.ts || r=1
+  bash test/prepare.sh 3600000 >/dev/null && bun test/grants.ts || r=1
   return $r
 }
 second() {
@@ -33,7 +34,7 @@ both() { # tests that need both VMs: one is GitHub's runner, or the second serve
   VM=avps2 VM_IP=$1 bash test/prepare.sh 6000 >/dev/null && VM=avps2 VM_IP=$1 OTHER_VM=avps OTHER_IP=192.168.64.2 OTHER_SERVER_ID=$id bun test/alchemy.ts 7 || r=1
   return $r
 }
-bun test test/context.test.ts test/database-versions.test.ts test/static-context.test.ts test/project.test.ts test/schedule.test.ts test/versions.test.ts test/updates.test.ts || exit 1
+bun test test/context.test.ts test/database-versions.test.ts test/static-context.test.ts test/project.test.ts test/schedule.test.ts test/versions.test.ts test/updates.test.ts test/grants.test.ts test/build-source.test.ts || exit 1
 # Fresh OS images, one at a time, before the ordinary VMs.
 if [ "${CADDY:-container}" = container ]; then bash test/blank.sh || exit 1; fi
 bun ./test/connection.ts || exit 1

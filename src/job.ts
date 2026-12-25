@@ -12,8 +12,6 @@ export interface JobProps extends ContainerProps {
   schedule: string;
   /** A time zone such as Europe/Brussels. @default "UTC" */
   timeZone?: string;
-  /** Replaces the image's CMD. The first element is the program, the others its arguments. */
-  command?: readonly string[];
   /** Stop a run after this many minutes. @default 60 */
   timeoutMinutes?: number;
 }
@@ -41,10 +39,9 @@ export const Job = new Proxy(Resource<Job>("Vps.Job"), {
 });
 
 export function jobSpec(props: JobProps, image: string): JobSpec {
-  const { schedule, timeZone, command, timeoutMinutes } = props;
+  const { schedule, timeZone, timeoutMinutes } = props;
   return { ...containerSpec(props, image), schedule,
     ...(timeZone !== undefined && { timeZone }),
-    ...(command !== undefined && { command }),
     ...(timeoutMinutes !== undefined && { timeoutMinutes }),
   };
 }

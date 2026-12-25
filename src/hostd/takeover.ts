@@ -9,6 +9,8 @@ import { dirname, resolve } from "node:path";
 import type { TakeOverCommand, TakeOverView } from "../protocol.ts";
 import { adapt, CADDYFILE, finishRewrite, onServer, openFiles, reload, rewrite, toCaddy } from "./caddy.ts";
 import { ROOT, ROUTES } from "./config.ts";
+import { checkRoute, handoverOptions } from "./route-options.ts";
+import { requireStage } from "./grants.ts";
 import { activeOp, currentOf, db, setPhase, type Op } from "./db.ts";
 import { domainOwner } from "./domains.ts";
 import { docker, DOCKER_ROOT, endForgotten, specOf } from "./docker.ts";
@@ -169,12 +171,18 @@ async function findOld(port: number, leave: readonly string[]) {
   };
 }
 
+export function checkHandOver(ref: { stack: string; stage: string }, domain: string) {
+  const grant = requireStage(ref);
+  if (grant && !grant.takeOver?.includes(domain)) throw new Refused(403, "The owner must grant takeOver for this domain to this stack and stage.");
+}
 /** Everything that can be refused before the old site is touched. */
 export async function checkMove(op: Op, t: Takeover) {
+  checkHandOver(op, t.domain);
   if (op.previous) throw new Error(`${t.domain} is still a handwritten site. Only a new app can take it over.`);
   assertAlone(await adapt(), t.domain, t.port); // again: the owner may have added a site since the hand-over
   const old = await findOld(t.port, JSON.parse(t.leave));
   const spec = specOf(op);
+  checkRoute(t.block, spec);
   const volumes = old.volumes.map(({ volume, path }) => {
     const to = spec.volumes.find((v) => v.path === path);
     if (!to) throw new Error(`the old container keeps data in ${path}, but the app has no volume there. Add { name: "...", path: "${path}" } to its volumes`);
@@ -296,7 +304,8 @@ async function look(domain: string, leave: readonly string[]) {
     if (/(^|\s)\{$/.test(l)) depth++;
     return l && ((at === 1 && !l.startsWith("reverse_proxy")) || at > 1) ? [l.split(/\s/)[0]!] : [];
   });
-  return { site, port, extras: [...new Set(extras)], old: await findOld(port, leave) };
+  const options = handoverOptions(site.block);
+  return { site, port, options, extras: options ? [] : [...new Set(extras)], old: await findOld(port, leave) };
 }
 
 function view(domain: string): TakeOverView | undefined {
@@ -407,8 +416,8 @@ export async function takeOverCommand(): Promise<never> {
     if (action === "look") {
       if (oldSite(domain) && (oldSite(domain)!.state !== "preparing" || hasImportLine(domain))) answer = { view: view(domain) };
       else {
-        const { site, extras, old } = await look(domain, leave);
-        answer = { found: { file: site.file, block: site.block, extras, container: old.name, port: old.port, volumes: old.volumes, env: old.env } };
+        const { site, options, extras, old } = await look(domain, leave);
+        answer = { found: { file: site.file, block: site.block, options, extras, container: old.name, port: old.port, volumes: old.volumes, env: old.env } };
       }
     } else {
       if (action === "prepare") await prepare(domain, leave);

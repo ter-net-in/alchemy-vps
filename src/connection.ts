@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROTOCOL, type HeldLease } from "./protocol.ts";
+import { GRANTS_PROTOCOL, PROTOCOL, type HeldLease } from "./protocol.ts";
 
 export interface SshTarget {
   /** `user@host`, `ssh://user@host:2222`, or a name from your SSH config. */
@@ -104,7 +104,7 @@ export class Connection {
     const body = request.body ? Buffer.from(await request.arrayBuffer()) : undefined;
     const tunnel = await this.open();
     return new Promise<Response>((resolve, reject) => {
-      const headers: Record<string, string> = { ...Object.fromEntries(request.headers), ...this.headers() };
+      const headers: Record<string, string> = { ...Object.fromEntries(request.headers), ...this.headers(url.pathname) };
       if (body) headers["content-length"] = String(body.length);
       const limit = this.answerMs + (body?.length ?? 0) / SLOWEST_UPLOAD;
       const fail = (e: Error) => { clearTimeout(timer); reject(e); outgoing.destroy(); };
@@ -135,9 +135,12 @@ export class Connection {
       outgoing.end(body);
     });
   };
-  private headers() {
+  private headers(path: string) {
+    const token = path === "/identity" ? undefined : process.env.ALCHEMY_VPS_TOKEN;
+    if (token && !/^[0-9a-f]{64}$/.test(token)) throw new HostdRefused(403, "ALCHEMY_VPS_TOKEN must be 64 lower-case hexadecimal digits.");
     return {
-      "x-avps-protocol": String(PROTOCOL), "x-avps-client": this.client,
+      "x-avps-protocol": String(token ? GRANTS_PROTOCOL : PROTOCOL), "x-avps-client": this.client,
+      ...(token && { "x-avps-token": token }),
       "x-avps-leases": JSON.stringify([...this.leases.values()].map(({ number, token }) => ({ number, token }))),
       ...(this.project === undefined ? {} : { "x-avps-project": this.project }),
     };
@@ -147,7 +150,7 @@ export class Connection {
   async *stream(path: string, signal: AbortSignal): AsyncGenerator<Uint8Array> {
     const tunnel = await this.open();
     signal.throwIfAborted();
-    const request = httpRequest({ socketPath: tunnel.socket, path, headers: this.headers(), agent: false, signal });
+    const request = httpRequest({ socketPath: tunnel.socket, path, headers: this.headers(path), agent: false, signal });
     const timeout = setTimeout(() => request.destroy(new Error("hostd did not start the stream in time")), this.answerMs);
     try {
       const response = await new Promise<IncomingMessage>((resolve, reject) => {
@@ -187,8 +190,8 @@ export class Connection {
         if (signal?.aborted) throw e;
         const waited = performance.now() - started;
         if (e instanceof HostdRefused) {
-          // 423: the server is still finishing something that it accepted earlier.
-          if (e.status !== 423 || !retry || waited > 11 * 60_000) throw e;
+          // 423: the server is still finishing something that it accepted earlier. 503: too much is arriving at once.
+          if ((e.status !== 423 && e.status !== 503) || !retry || waited > 11 * 60_000) throw e;
         } else if (!retry || waited > RECONNECT_MS || (!this.everAnswered && (attempt >= 3 || !this.live))) {
           if (this.live && !this.everAnswered)
             throw new Error(`${this.target.destination} answers, but hostd does not. Run \`alchemy-vps init ${this.target.destination}\` if you have not yet; your user must be in the group "avps".`);

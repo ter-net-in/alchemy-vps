@@ -1,4 +1,5 @@
 import type { LogLine } from "../protocol.ts";
+import { MASKED } from "./docker-errors.ts";
 import { Refused } from "./util.ts";
 
 export interface LogSource {
@@ -55,9 +56,6 @@ async function* frames(body: ReadableStream<Uint8Array>) {
 // Strip colours and other terminal controls, including C1 and bidirectional overrides, before matching literal secrets.
 const escapes = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)/g;
 const clean = (s: string) => s.replace(escapes, "").replaceAll("\t", "  ").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
-
-/** Shorter parts, such as the brackets of a JSON key or the value "1", are in every log and give nothing away. */
-const MASKED = 6;
 
 /** For any of our non-TTY containers. The caller supplies its name and ownership, never a path from a request. */
 export async function* containerLogs(name: string, options: Options): AsyncGenerator<LogLine> {

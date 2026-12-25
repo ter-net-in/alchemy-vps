@@ -23,7 +23,7 @@ If you changed something that runs on the server, also run the matching tests be
 | `src/database.ts`, `src/hostd/engines` | `Database` and the supported engines |
 | `src/connection.ts` | SSH tunnel to `hostd` |
 | `src/context.ts`, `src/build.ts` | Which files are sent for a build, their hash, and sending them |
-| `src/cli`, `bin` | `init`, `status`, `logs`, `run`, `rollback`, `ci` |
+| `src/cli`, `bin` | `init`, `status`, `logs`, `run`, `rollback`, `ci`, `grants` |
 | `examples/github-actions` | A complete project with its workflow |
 | `test` | Tests against the VMs below |
 
@@ -42,6 +42,8 @@ test/with-vm.sh bash -c 'bash test/prepare.sh 3600000 && bun test/domains.ts'
 ONLY=avps test/with-vm.sh bash -c 'bash test/prepare.sh 3600000 && DB_ENGINE=mysql bun test/databases.ts 1 5 14'
 bun test test/schedule.test.ts
 test/with-vm.sh bash -c 'bash test/prepare.sh 3600000 && bun test/jobs.ts'
+bun test ./test/grants.test.ts ./test/build-source.test.ts     # no VM needed
+test/with-vm.sh bash -c 'bash test/prepare.sh 3600000 && bun test/grants.ts'
 bun test test/static-context.test.ts                           # no VM needed
 test/with-vm.sh bash -c 'bash test/prepare.sh 3600000 && bun test/static-sites.ts'
 test/with-vm.sh bash -c 'bash test/prepare.sh 3600000 && bun test/networks.ts'

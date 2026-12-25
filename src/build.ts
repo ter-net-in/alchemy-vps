@@ -11,6 +11,20 @@ export interface Listener {
   readonly warn: (text: string) => void;
 }
 
+/** A deploy handles all its resources at the same time. On a slow line, more parts at once would only wait for each other. */
+let free = 4;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(send: () => Promise<T>) {
+  if (free) free--;
+  else await new Promise<void>((ok) => waiting.push(ok));
+  try { return await send(); }
+  finally {
+    const next = waiting.shift();
+    if (next) next();
+    else free++;
+  }
+}
+
 /** Builds and static sites use the same resumable upload. */
 export async function uploadSource(connection: Connection, ref: AppRef, parts: AsyncIterable<Uint8Array>, signal: AbortSignal) {
   const where = `stack=${encodeURIComponent(ref.stack)}&stage=${encodeURIComponent(ref.stage)}`;
@@ -18,7 +32,7 @@ export async function uploadSource(connection: Connection, ref: AppRef, parts: A
   const sha256 = createHash("sha256");
   let at = 0;
   for await (const part of parts) {
-    await connection.call("PUT", `/builds/upload?${where}&upload=${upload}&at=${at}`, part, { signal });
+    await inTurn(() => connection.call("PUT", `/builds/upload?${where}&upload=${upload}&at=${at}`, part, { signal }));
     sha256.update(part);
     at += part.length;
   }

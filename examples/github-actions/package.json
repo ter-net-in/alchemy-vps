@@ -5,8 +5,8 @@
   "dependencies": {
     "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
+    "@ternetin/alchemy-vps": "0.1.0",
     "alchemy": "2.0.0-beta.88",
-    "alchemy-vps": "file:./vendor/alchemy-vps.tgz",
     "effect": "4.2.1"
   }
 }

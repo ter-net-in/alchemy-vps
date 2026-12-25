@@ -4,21 +4,15 @@ A small app with a SQLite file, built from its Dockerfile **on the server**. Eve
 
 ## Set up
 
-1. Prepare the server. This prints the server ID:
+1. Run `bun install` here, and commit `bun.lock`.
+
+2. Prepare the server. This prints the server ID:
 
    ```sh
    bunx alchemy-vps init deploy@example.com
    ```
 
-2. Put the server, its ID and your domain in `alchemy.run.ts`.
-
-3. `alchemy-vps` is not on npm yet, so keep a packed copy in your repository. In the `alchemy-vps` folder:
-
-   ```sh
-   bun pm pack --filename /path/to/this/project/vendor/alchemy-vps.tgz
-   ```
-
-   Then run `bun install` here, and commit `vendor` and `bun.lock`.
+3. Put the server, its ID and your domain in `alchemy.run.ts`.
 
 4. Make a key for CI. This prints the four commands that store everything in GitHub:
 
@@ -41,7 +35,7 @@ bunx alchemy deploy --stage prod
 
 ## What the CI key can do
 
-It cannot run commands, copy files or open ports on the server, and `hostd` never sends secrets back. But it can deploy, roll back and delete **every app** that `alchemy-vps` manages there. New code for an app can read that app's data. So protect the `main` branch and the `production` environment as you would protect the server.
+It cannot run commands, copy files or open ports on the server, and `hostd` never sends secrets back. But it can deploy, roll back and delete **every app** that `alchemy-vps` manages there. New code for an app can read that app's data. [Server grants](https://github.com/ter-net-in/alchemy-vps#server-grants) limit a key to its own stack; the workflow then also needs the secret `ALCHEMY_VPS_TOKEN`. So protect the `main` branch and the `production` environment as you would protect the server.
 
 If the key leaks: `bunx alchemy-vps ci remove deploy@example.com hello`. This also cuts connections that are open.
 

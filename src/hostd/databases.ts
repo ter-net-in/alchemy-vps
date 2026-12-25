@@ -8,6 +8,7 @@ import { older, previous, series } from "./engines/versions.ts";
 import { db, digest } from "./db.ts";
 import { configure } from "./engines/index.ts";
 import { step } from "./failpoints.ts";
+import { requireStage, visible } from "./grants.ts";
 import { underLease } from "./leases.ts";
 import { assertFields, type Handler } from "./requests.ts";
 import { checkOwner, freeIfEmpty } from "./stack-names.ts";
@@ -203,8 +204,9 @@ async function apply(held: readonly HeldLease[], action: Action, request: Reques
 }
 
 export const databases: Handler = async ({ method, path, body, held, project }) => {
-  if (method === "GET" && path === "/databases/list") return Response.json(await Promise.all(inventory().map(status)));
+  if (method === "GET" && path === "/databases/list") return Response.json(await Promise.all(inventory().filter(visible()).map(status)));
   if (method !== "POST") throw new Refused(404, "unknown database request");
+  if (body?.ref) requireStage(body.ref);
   if (path === "/databases/compare") {
     fields(body, ["ref", "spec", "known"]);
     const ref = reference(body.ref);

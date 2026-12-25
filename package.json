@@ -1,13 +1,17 @@
 {
-  "name": "alchemy-vps",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@ternetin/alchemy-vps",
+  "version": "0.1.0",
   "type": "module",
   "description": "Deploy apps to a plain VPS with Alchemy",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ter-net-in/alchemy-vps.git"
+  },
+  "homepage": "https://github.com/ter-net-in/alchemy-vps#readme",
+  "bugs": "https://github.com/ter-net-in/alchemy-vps/issues",
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "alchemy",
@@ -31,7 +35,7 @@
     "typescript": "5.9.3"
   },
   "bin": {
-    "alchemy-vps": "./bin/alchemy-vps.ts"
+    "alchemy-vps": "bin/alchemy-vps.ts"
   },
   "exports": {
     ".": {

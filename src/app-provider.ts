@@ -1,4 +1,3 @@
-import { lstat } from "node:fs/promises";
 import { AlchemyContext } from "alchemy/AlchemyContext";
 import { isResolved } from "alchemy/Diff";
 import * as Provider from "alchemy/Provider";
@@ -39,6 +38,7 @@ export const containerProvider = (server: Server, path: "apps" | "jobs", early?:
     };
     /** The images that were planned. What is deployed must be what was approved. */
     const planned = new Map<string, string>();
+    const envVersions = new Map<string, string>();
     const logs = (fqn: string, options: Provider.LogsInput, follow = false) => Stream.unwrap(Effect.gen(function* () {
       yield* ready;
       const signal = yield* Effect.abortSignal;
@@ -57,9 +57,11 @@ export const containerProvider = (server: Server, path: "apps" | "jobs", early?:
       diff: Effect.fn(function* ({ fqn, news, output }) {
         if (!isResolved(news)) return;
         const spec = yield* specOf(news as AppProps | JobProps);
-        planned.set(fqn, spec.image); // also after a failed first deploy, when read had only its old settings
+        planned.set(fqn, spec.image);
+        const { live, same, envVersion } = yield* compare(fqn, spec);
+        if (envVersion) envVersions.set(fqn, envVersion);
+        else envVersions.delete(fqn);
         if (!output) return;
-        const { live, same } = yield* compare(fqn, spec);
         if (same) {
           // Said outright: Alchemy would otherwise compare the settings as written, and a folder can have another path in CI.
           if (live!.id === output.release) return { action: "noop" as const };
@@ -72,17 +74,19 @@ export const containerProvider = (server: Server, path: "apps" | "jobs", early?:
         else if (live.id !== output.release) yield* Effect.logWarning(`${fqn} was changed on the server since the last deploy: release ${live.id} is live.`);
         return { action: "update" as const };
       }),
-      read: Effect.fn(function* ({ fqn, olds, output }) {
-        // For an app that is not deployed yet, Alchemy plans with this. It can ask again while deploying: the first answer counts.
-        if (!output && !planned.has(fqn)) {
-          // After a failed first deploy these are its old settings. That folder may be gone, and must not block a destroy or a
-          // corrected deploy, which plans with diff after this.
-          const context = "context" in olds.source ? olds.source.context : undefined;
-          const found = context === undefined || (yield* attempt(() => lstat(context).then(() => true, (e) => { if (e.code === "ENOENT") return false; throw e; })));
-          if (!found) yield* Effect.logWarning(`${fqn}: the folder ${context} does not exist. It is needed to deploy, not to destroy.`);
-          planned.set(fqn, found ? (yield* specOf(olds)).image : "nothing was approved");
+      read: Effect.fn(function* ({ fqn, output }) {
+        // After a failed first deploy, olds can name grants and folders that no longer exist.
+        // On destroy there is no desired resource. Only ask what is live.
+        const props = resources[fqn]?.Props as AppProps | JobProps | undefined;
+        const current = !output && props && isResolved(props) ? props : undefined;
+        let first: AppSpec | JobSpec | undefined;
+        if (current && !planned.has(fqn)) {
+          const spec = yield* specOf(current);
+          planned.set(fqn, spec.image);
+          if (current.envFrom?.length) first = spec;
         }
-        const { live } = yield* compare(fqn, undefined, output || "schedule" in olds ? undefined : namesOf(olds));
+        const { live, envVersion } = yield* compare(fqn, first, current && !("schedule" in current) ? namesOf(current) : undefined);
+        if (envVersion && !envVersions.has(fqn)) envVersions.set(fqn, envVersion);
         return live ? attributes(live) : undefined;
       }),
       reconcile: Effect.fn(function* ({ fqn, news, session }) {
@@ -96,7 +100,7 @@ export const containerProvider = (server: Server, path: "apps" | "jobs", early?:
           yield* attempt((signal) => ensureBuilt(connection, ref(fqn), source, spec.image.slice(7), listener, signal));
         }
         // With the key, asking again after a lost answer returns the first result.
-        const op = yield* call<OpView>("POST", `/${path}/release`, { key: crypto.randomUUID(), ref: ref(fqn), spec });
+        const op = yield* call<OpView>("POST", `/${path}/release`, { key: crypto.randomUUID(), ref: ref(fqn), spec, envVersion: envVersions.get(fqn) });
         if (!op.settled) yield* session.note(path === "jobs" ? `preparing job release ${op.id}` : `release ${op.id} is running on the server`);
         const done = yield* settle(server, op);
         if (done.phase !== "succeeded") return yield* new HostdError({ message: `release ${op.id} of ${fqn} failed and was undone: ${done.error}${logHint(connection.target, done)}` });

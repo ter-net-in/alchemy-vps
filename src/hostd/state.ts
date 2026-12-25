@@ -1,6 +1,7 @@
 // Alchemy's own HTTP state API (its `HttpStateApi`), with every write under a lease.
 import type { HeldLease } from "../protocol.ts";
 import { db } from "./db.ts";
+import { requireStage, visible } from "./grants.ts";
 import { step } from "./failpoints.ts";
 import { underLease } from "./leases.ts";
 import { checkOwner, freeIfEmpty } from "./stack-names.ts";
@@ -15,7 +16,10 @@ export function stateApi(method: string, url: URL, held: readonly HeldLease[], b
   const [, , stacks, ...rest] = url.pathname.split("/").map(decodeURIComponent);
   if (stacks !== "stacks") return new Response(null, { status: 404 });
   const [stack, , stage, kind, encoded] = rest;
-  if (!stack) return Response.json((db.query("SELECT stack FROM state UNION SELECT stack FROM outputs").all() as { stack: string }[]).map((r) => r.stack));
+  if (!stack) {
+    const rows = db.query("SELECT stack,stage FROM state UNION SELECT stack,stage FROM outputs").all() as { stack: string; stage: string }[];
+    return Response.json([...new Set(rows.filter(visible()).map((r) => r.stack))]);
+  }
 
   if (rest.length === 1 && method === "DELETE") {
     const only = url.searchParams.get("stage");
@@ -30,8 +34,12 @@ export function stateApi(method: string, url: URL, held: readonly HeldLease[], b
       return none();
     }).immediate());
   }
-  if (rest.length === 2) return Response.json(stagesOf(stack));
+  if (rest.length === 2) {
+    const can = visible();
+    return Response.json(stagesOf(stack).filter((stage) => can({ stack, stage })));
+  }
   if (!stage) return new Response(null, { status: 404 });
+  requireStage({ stack, stage });
   // Another project may read: a stack can refer to the outputs of another one. Every change checks the owner again.
   if (method !== "GET" || !project) checkOwner(stack, stage, project);
   const put = (write: () => void) => step("write-state", () => {

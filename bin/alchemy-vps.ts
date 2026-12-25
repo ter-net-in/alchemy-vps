@@ -4,6 +4,7 @@ import { rollback, status } from "../src/cli/apps.ts";
 import * as ci from "../src/cli/ci.ts";
 import * as db from "../src/cli/databases.ts";
 import { init } from "../src/cli/init.ts";
+import { grants } from "../src/cli/grants.ts";
 import { logs, run } from "../src/cli/logs.ts";
 import { stacks } from "../src/cli/stacks.ts";
 import { takeOver } from "../src/cli/take-over.ts";
@@ -24,6 +25,8 @@ const HELP = `alchemy-vps: deploy to a plain server with Alchemy
   alchemy-vps take-over <server> <domain> --finish                 remove what is left of the old site
   alchemy-vps ci add|remove <server> <name>                        a key for CI that can only deploy
   alchemy-vps ci list <server>
+  alchemy-vps grants show <server>                                see the owner's grants
+  alchemy-vps grants set <server> <grants.json> [--dry-run]       replace the file as root
   alchemy-vps db list <server>                                    active and kept databases, with sizes
   alchemy-vps db delete <server> --stack S --stage T <name>       permanently delete a kept database
 
@@ -37,6 +40,7 @@ try {
     allowPositionals: true,
     options: {
       blank: { type: "boolean" },
+      "dry-run": { type: "boolean" },
       port: { type: "string", short: "p" }, identity: { type: "string", short: "i" }, "known-hosts": { type: "string" },
       yes: { type: "boolean", short: "y", default: false }, help: { type: "boolean", short: "h" },
       stack: { type: "string" }, stage: { type: "string" }, to: { type: "string" },
@@ -44,16 +48,22 @@ try {
       leave: { type: "string", multiple: true }, undo: { type: "boolean" }, "old-data": { type: "boolean" }, finish: { type: "boolean" }, "host-caddy": { type: "boolean", default: false },
     },
   });
-  const action = positionals[0] === "ci" || positionals[0] === "db" ? positionals.splice(1, 1)[0] : undefined;
+  const action = ["ci", "db", "grants"].includes(positionals[0]!) ? positionals.splice(1, 1)[0] : undefined;
   const [command, destination, app] = positionals;
   if (o.help || !command) { console.log(HELP); process.exit(0); }
-  if (!["init", "status", "stacks", "logs", "run", "rollback", "take-over", "ci", "db"].includes(command)) throw new Stop(`There is no command "${command}".\n\n${HELP}`);
+  if (!["init", "status", "stacks", "logs", "run", "rollback", "take-over", "ci", "db", "grants"].includes(command)) throw new Stop(`There is no command "${command}".\n\n${HELP}`);
+  if (o["dry-run"] && !(command === "grants" && action === "set")) throw new Stop("--dry-run only goes with grants set.");
   if (command === "db" && action !== "list" && action !== "delete") throw new Stop("Use alchemy-vps db list or db delete.");
   if (command === "ci" && !["add", "list", "remove"].includes(action ?? "")) throw new Stop("Use: alchemy-vps ci add, ci list or ci remove.");
   if (!destination) throw new Stop(`Which server? For example: alchemy-vps ${command}${action ? ` ${action}` : ""} deploy@example.com`);
   const target = { destination, port: o.port ? Number(o.port) : undefined, identityFile: o.identity, knownHostsFile: o["known-hosts"] };
   if (o.blank && command !== "init") throw new Stop("--blank only goes with init.");
   if (command === "init") await init(target, { blank: o.blank, yes: o.yes, hostCaddy: o["host-caddy"] });
+  else if (command === "grants") {
+    if (!(action === "show" && positionals.length === 2 || action === "set" && app && positionals.length === 3))
+      throw new Stop("Use grants show <server> or grants set <server> <grants.json>.");
+    await grants(target, app, !!o["dry-run"], o.yes);
+  }
   else if (command === "status") await status(target);
   else if (command === "stacks") await stacks(target, o);
   else if (command === "run") {

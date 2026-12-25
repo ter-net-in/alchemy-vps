@@ -1,10 +1,14 @@
 // Builds images from Dockerfiles. The running apps come first: builds run one at a time, with low priority, and are
 // stopped before they use up the memory or the disk.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { posix } from "node:path";
+import { Readable } from "node:stream";
 import type { BuildView, StartBuild } from "../protocol.ts";
+import { BadSource, plainSource } from "./build-source.ts";
 import { ROOT } from "./config.ts";
 import { docker, DOCKER_ROOT, forgetBuiltImages, hasBuiltImage } from "./docker.ts";
 import { step } from "./failpoints.ts";
+import { cacheOf } from "./grants.ts";
 import { elapsed, lock, log, Refused, sh } from "./util.ts";
 
 /** No dash: systemd would read that as a slice inside another one, and BuildKit would not find the limits. */
@@ -34,7 +38,7 @@ const queue = lock();
 
 const freeDisk = (path: string) => { const s = statfsSync(path); return s.bavail * s.bsize; };
 const inGb = (bytes: number) => `${(bytes / GB).toFixed(1)} GB`;
-const assertHash = (source: string) => { if (!/^[0-9a-f]{64}$/.test(source)) throw new Refused(400, "this is not a source hash"); };
+const assertHash = (source: string) => { if (!/^(g[0-9a-f]{32}-)?[0-9a-f]{64}$/.test(source)) throw new Refused(400, "this is not a source hash"); };
 
 const view = (b: Build): BuildView => ({ state: b.state, step: b.step, error: b.error });
 /** What the server has for this source. A failed build is started again when someone asks for it again. */
@@ -96,7 +100,10 @@ export async function start(o: StartBuild): Promise<BuildView> {
   const bad = (what: string) => { throw new Refused(400, what); };
   if (!/^[^/\0-\x1f][^\0-\x1f]*$/.test(o.dockerfile) || o.dockerfile.split("/").includes("..")) bad("the Dockerfile must be inside the source");
   if (o.target !== undefined && !/^[\w][\w.-]*$/.test(o.target)) bad(`"${o.target}" is not the name of a build stage`);
-  for (const [k, v] of Object.entries(o.args)) if (!/^[A-Za-z_]\w*$/.test(k) || typeof v !== "string") bad(`"${k}" is not a build argument with a text value`);
+  for (const [k, v] of Object.entries(o.args)) {
+    if (cacheOf(o.source) && /^BUILDKIT_/i.test(k)) bad("BUILDKIT_ arguments are reserved for the server");
+    if (!/^[A-Za-z_]\w*$/.test(k) || typeof v !== "string") bad(`"${k}" is not a build argument with a text value`);
+  }
   const file = fileOf(o.upload);
   if (!existsSync(file)) throw new Refused(410, "the server no longer has this upload");
   uploads.set(o.upload, elapsed());
@@ -140,11 +147,15 @@ async function run(o: StartBuild, b: Build) {
   [b.state, b.step] = ["building", "starting"];
   await step("build", async () => {});
 
-  // Closing this process also stops the build inside Docker.
+  const cache = cacheOf(o.source), dockerfile = posix.normalize(o.dockerfile);
+  const source = cache && plainSource(createReadStream(fileOf(o.upload)), dockerfile);
   const p = Bun.spawn([
-    "docker", "buildx", "build", "--progress=plain", "--pull", "--provenance=false", `--cgroup-parent=${SLICE}`, `--file=${o.dockerfile}`, `--tag=avps-build:${o.source}`,
-    ...(o.target ? [`--target=${o.target}`] : []), ...Object.entries(o.args).map(([k, v]) => `--build-arg=${k}=${v}`), "-",
-  ], { stdin: Bun.file(fileOf(o.upload)), stdout: "ignore", stderr: "pipe", env: { PATH: process.env.PATH!, HOME, DOCKER_CONFIG: HOME, BUILDX_BUILDER: "default" } });
+    "docker", "buildx", "build", "--progress=plain", "--pull", "--provenance=false", `--cgroup-parent=${SLICE}`, `--file=${dockerfile}`, `--tag=avps-build:${o.source}`,
+    ...(o.target ? [`--target=${o.target}`] : []), ...Object.entries({ ...o.args, ...cache }).map(([k, v]) => `--build-arg=${k}=${v}`), "-",
+  ], {
+    stdin: source ? Readable.toWeb(source.tar) as unknown as ReadableStream : Bun.file(fileOf(o.upload)), stdout: "ignore", stderr: "pipe",
+    env: { PATH: process.env.PATH!, HOME, DOCKER_CONFIG: HOME, BUILDX_BUILDER: "default" },
+  });
 
   let stopped = "";
   const stop = (why: string) => {
@@ -153,6 +164,7 @@ async function run(o: StartBuild, b: Build) {
     p.kill("SIGTERM");
     setTimeout(() => p.kill("SIGKILL"), 10_000).unref();
   };
+  source?.done.catch((e: Error) => { if (e instanceof BadSource) stop(e.message); });
   const began = elapsed();
   const watch = setInterval(() => {
     if (freeDisk(DOCKER_ROOT) < FREE_DISK / 2) stop("it was filling the disk of the server");
@@ -176,14 +188,14 @@ async function run(o: StartBuild, b: Build) {
     line(rest);
     const code = await p.exited;
     const outOfMemory = field(`${SLICE_FILES}/memory.events`, "oom_kill") > kills;
-    const why = stopped || (outOfMemory ? `it needed more memory than the ${inGb(memory)} that were free` : code !== 0 ? "" : undefined);
+    const why = stopped || (outOfMemory ? `it needed more memory than the ${inGb(memory)} that were free` : code !== 0 ? "" : source && !source.complete ? "its source did not arrive whole" : undefined);
     if (why === undefined) return;
     // A step can hide that one of its programs was killed. Such an image may be incomplete.
     if (code === 0) await forgetBuiltImages((source) => source === o.source);
     // The broken step is in Docker's cache now, and a second try would simply use it.
     if (code === 0 || freeDisk(DOCKER_ROOT) < FREE_DISK) await emptyCache();
     throw new Error(`the build failed${why && `: ${why}`}\n${last.join("\n")}`);
-  } finally { clearInterval(watch); }
+  } finally { clearInterval(watch); source?.close(); }
 }
 
 // ---------------------------------------------------------------- cleaning up

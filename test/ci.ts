@@ -23,6 +23,11 @@ async function prepare() {
   mkdirSync(join(project, "vendor"));
   const packed = Bun.spawnSync(["bun", "pm", "pack", "--quiet", "--filename", join(project, "vendor/alchemy-vps.tgz")], { cwd: REPO });
   assert(packed.exitCode === 0, packed.stderr.toString());
+  // This checkout, not the version on npm.
+  const manifest = join(project, "package.json");
+  const pkg = JSON.parse(readFileSync(manifest, "utf8"));
+  pkg.dependencies["@ternetin/alchemy-vps"] = "file:./vendor/alchemy-vps.tgz";
+  writeFileSync(manifest, JSON.stringify(pkg, null, 2));
   const id = JSON.parse(await vm("cat /etc/avps/config.json")).serverId as string;
   const file = join(project, "alchemy.run.ts");
   writeFileSync(file, readFileSync(file, "utf8").replace("vps_00000000", id).replace("hello.example.com", "hello.test"));

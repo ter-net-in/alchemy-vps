@@ -3,6 +3,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grants, owner, set, a } from "./grant-lib.ts";
 import { listFiles } from "../src/context.ts";
 import type { BuildView, OpView } from "../src/protocol.ts";
 import { Cli, ok, PROMPT, refused } from "./cli.ts";
@@ -213,28 +214,32 @@ await suite("source", {
   },
   async "6-greedy-builds"() {
     await reset(); await emptyCache();
-    const p = new Project("v1"), other = new Project("w1");
-    await ok(deploy(p));
-    await ok(deploy(other, "other"));
-    const quiet = await visiting("other.test", () => sleep(5000));
-    const result: Record<string, unknown> = { quiet };
-    const greedy = async (what: string, step: string, why?: RegExp) => {
-      p.steps(step).write({ version: what });
-      const seen = await visiting("other.test", async () => { const c = deploy(p); if (why) await refused(c, why); else await ok(c); });
-      assert(!seen.bad.length, `${what}: the other app failed ${seen.bad.length} times: ${seen.bad[0]}`);
-      if (why) await is(live); else { await is(what); live = what; }
-      result[what] = seen;
-    };
-    let live = "v1";
-    await greedy("processor", `RUN for i in 1 2 3 4 5 6 7 8; do (timeout 8 sh -c 'while :; do :; done' &) ; done; sleep 9`);
-    await greedy("memory", `RUN bun -e 'const a=[]; for(;;) a.push(Buffer.alloc(50e6, 1))'`, /needed more memory than/);
-    await greedy("hidden-memory", `RUN bun -e 'const a=[]; for(;;) a.push(Buffer.alloc(50e6, 1))' || true`, /needed more memory than/);
-    const retry = deploy(p); await refused(retry, /needed more memory than/); // not saved by Docker's cache
-    await greedy("disk", `RUN for i in $(seq 100); do head -c 200M /dev/zero > /fill$i || exit 1; done`, /filling the disk/);
-    const free = Number(await vm("df --output=avail -B1M / | tail -1"));
-    assert(free > 1024, `only ${free} MB is free after the build that filled the disk`);
-    await greedy("normal", "RUN true");
-    return { ...result, freeMbAfterwards: free };
+    const protectedDeploy = (p: Project, stage = "prod") => deploy(p, stage, { ALCHEMY_VPS_TOKEN: a });
+    await set({ stages: ["prod", "other"].map((stage) => ({ stack: "Source", stage, tokenHash: owner.tokenHash })) });
+    try {
+      const p = new Project("v1"), other = new Project("w1");
+      await ok(protectedDeploy(p));
+      await ok(protectedDeploy(other, "other"));
+      const quiet = await visiting("other.test", () => sleep(5000));
+      const result: Record<string, unknown> = { quiet };
+      const greedy = async (what: string, step: string, why?: RegExp) => {
+        p.steps(step).write({ version: what });
+        const seen = await visiting("other.test", async () => { const c = protectedDeploy(p); if (why) await refused(c, why); else await ok(c); });
+        assert(!seen.bad.length, `${what}: the other app failed ${seen.bad.length} times: ${seen.bad[0]}`);
+        if (why) await is(live); else { await is(what); live = what; }
+        result[what] = seen;
+      };
+      let live = "v1";
+      await greedy("processor", `RUN for i in 1 2 3 4 5 6 7 8; do (timeout 8 sh -c 'while :; do :; done' &) ; done; sleep 9`);
+      await greedy("memory", `RUN bun -e 'const a=[]; for(;;) a.push(Buffer.alloc(50e6, 1))'`, /needed more memory than/);
+      await greedy("hidden-memory", `RUN bun -e 'const a=[]; for(;;) a.push(Buffer.alloc(50e6, 1))' || true`, /needed more memory than/);
+      const retry = protectedDeploy(p); await refused(retry, /needed more memory than/); // not saved by Docker's cache
+      await greedy("disk", `RUN for i in $(seq 100); do head -c 200M /dev/zero > /fill$i || exit 1; done`, /filling the disk/);
+      const free = Number(await vm("df --output=avail -B1M / | tail -1"));
+      assert(free > 1024, `only ${free} MB is free after the build that filled the disk`);
+      await greedy("normal", "RUN true");
+      return { ...result, freeMbAfterwards: free };
+    } finally { await vm(`rm -f ${grants}`); }
   },
   async "7-several-at-once"() {
     await reset();

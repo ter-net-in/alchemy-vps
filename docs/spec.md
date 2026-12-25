@@ -45,18 +45,18 @@ laptop / CI                              VPS
 
 ## 4. What it looks like
 
-Once per server. `init` prints the server ID used below.
+Install `@ternetin/alchemy-vps` in the project first. Then, once per server: `init` prints the server ID used below.
 
 ```sh
-npx alchemy-vps init deploy@example.com           # existing VPS
-npx alchemy-vps init root@203.0.113.10 --blank    # blank server, including Docker and Caddy
+bunx alchemy-vps init deploy@example.com           # existing VPS
+bunx alchemy-vps init root@203.0.113.10 --blank    # blank server, including Docker and Caddy
 ```
 
 In the project. Today `Vps.Database`, `Vps.Job`, `Vps.StaticSite` and `Vps.App` with `replace` work. `overlap` comes later.
 
 ```ts
 import * as Alchemy from "alchemy";
-import * as Vps from "alchemy-vps";
+import * as Vps from "@ternetin/alchemy-vps";
 import * as Effect from "effect/Effect";
 
 const box = Vps.host({ ssh: "deploy@example.com", serverId: "vps_7f3k" });
@@ -93,8 +93,8 @@ An app with files uses `replace` and declares its volume. See section 13 for a f
 alchemy deploy --stage prod          # laptop
 alchemy deploy --stage prod --yes    # CI, after approval there
 
-npx alchemy-vps status deploy@example.com
-npx alchemy-vps rollback deploy@example.com --stack Notes --stage prod api
+bunx alchemy-vps status deploy@example.com
+bunx alchemy-vps rollback deploy@example.com --stack Notes --stage prod api
 ```
 
 **Always name the stage.** Otherwise Alchemy uses `ALCHEMY_STAGE`, then `live_<username>`. Laptop and CI could deploy two copies that compete for one domain.
@@ -141,13 +141,24 @@ A lease protects this server only. It cannot stop a disconnected client from cha
 
 ### Access and trust
 - `hostd` listens on a Unix socket, reached through SSH. There is no new public port.
-- Laptop and CI use separate SSH keys. The CI key can do nothing but reach `hostd`: no commands, files or other ports. Through `hostd` it can still deploy, roll back and delete every app, and give a moved site back to its old container, and new code for an app can read that app's data.
+- Laptop and CI use separate SSH keys. The CI key can only reach `hostd`. Without server grants it can deploy, roll back and delete every app, and give a moved site back to its old container.
 - Only members of the group `avps` can reach the socket. That group gives no root or Docker access.
 - `hostd` needs Docker access; the deploy user does not. On a blank server we never grant it. On an existing server, `init` warns if the user already has it.
 - `hostd` accepts a fixed set of settings: no shell, extra Docker flags, host folders or privileged containers. Volumes are created by `hostd`, never chosen as a path on the server.
 - **Each app has its own network.** It reaches the internet and its own visitors. Only apps sharing a private network can reach each other's private ports. Each app may run at most 4,096 programs at once.
 - Only administrators and `hostd` can reach Caddy's admin interface.
-- All repositories on one server are assumed to trust each other.
+- Without grants, all repositories on one server must trust each other. Grants control access through hostd. Workloads still share a kernel, disk, CPU and the public internet.
+
+### Server grants
+
+The [owner's commands and file format](../README.md#server-grants) use SSH with root or passwordless sudo. Nothing on the deploy socket can edit grants. The owner reviews the whole replacement. The dry run checks its syntax and shows both files. Both forms of `grants set` list registered stages left out of the replacement. They keep running but cannot deploy. Use a valid token for `status`. hostd reads the file again for each request. The first installation also records enforcement in SQLite. A missing file after that, bad permissions or bad JSON refuse access and leave running apps and hostd startup alone.
+
+- Use a random 32-byte token, encoded in lower-case hex, and hash that text with SHA-256. Anyone with the token and socket access can control **all** listed stages with that hash, including their state, logs, jobs, builds, databases, data and stack transfers. Use different tokens for unrelated projects. Cross-stack outputs require the same access. A stage can run arbitrary code with everything granted to it. Only grant it secrets and network access that its deployers may use.
+- Grant files, env files and Docker configs are regular root-owned UTF-8 files of at most 128 KiB each, mode 0600. The whole path must be free of links, with root-owned parents writable only by root. Use atomic replacement. Keep login files outside build contexts and Docker's builder settings.
+- `externalNetworks` names up to 16 existing Docker bridges, excluding built-ins and `avps-` names. hostd attaches without a service alias. It never creates or removes these bridges. A missing one, or another kind of network with that name, stops the release before maintenance. The bridge can also have no address left. If that prevents the end of a release or its undo, the operation still ends and releases the lock. hostd keeps trying to start the committed app until the bridge exists and has a free address, or a new release replaces it. It also starts such an app again within about 15 seconds after `docker stop`. To stop it for maintenance, stop `avps-hostd` first, and start that again when you are done.
+- `envFrom` names up to 16 files. Use `NAME=value` with shell variable names and one assignment per line. Blank lines and lines beginning with `#` are ignored. Spaces and tabs around unquoted values are removed. Other white space there needs quotes. A space before `#` starts a comment. A tab before `#` is refused. Single quotes are literal except `\'`. Double quotes support `\n`, `\r`, `\t`, `\\` and `\"`. Use a plain apostrophe inside double quotes. No interpolation, multiline quotes, `export` or bare names. Later assignments win, then explicit env and database bindings.
+- A keyed hash of the files lets a plan detect even a comment edit without disclosing the contents. The key stays with hostd. The server checks again at release and keeps the merged secrets with the release. They never enter a build, state or outputs. Logs mask values of six characters or more, like other secrets. A program that encodes or splits a value can still print it, so only the stage's own token opens its logs.
+- Rollback and manual job runs require the stage token and the release's network and env grant names. They use the saved values even when the owner changes a file path. Committed apps restart and scheduled jobs run with their saved releases after a reboot, revocation or a missing or broken grants file. To withdraw access immediately, stop or replace the workload and rotate the credentials.
 
 ### Private networks and limits
 
@@ -163,12 +174,14 @@ A lease protects this server only. It cannot stop a disconnected client from cha
 A deploy that fails because the new version ran out of memory says so, with the limit. `status` remembers out-of-memory kills for the live release, including after Docker restarts it. hostd reads these from the kernel's log, because Docker can miss them on a small server. On a server where that log cannot be read, such as some container-based VPSs, only Docker's own report is left, and a past kill can be missed.
 
 ### Keys for CI
-`npx alchemy-vps ci add deploy@example.com <name>` creates a key for a separate user, `avps-ci`, that has no rights on the server except reaching `hostd`. It tries the key, then prints the commands that store it in GitHub. `ci list` shows the keys. `ci remove` ends one, and also cuts its open connections.
+`bunx alchemy-vps ci add deploy@example.com <name>` creates a key for a separate user, `avps-ci`, that has no rights on the server except reaching `hostd`. It tries the key, then prints the commands that store it in GitHub. `ci list` shows the keys. `ci remove` ends one, and also cuts its open connections.
 
 The GitHub Actions example is in `examples/github-actions`. It deploys on every push to `main`, one deploy at a time.
 
 ### Upgrades
 Client and server negotiate a shared protocol version, so upgrading one repository does not block the others. An upgrade is running `init` again: it waits up to two minutes for running releases, copies the database if its format changes, then switches. Apps keep running.
+
+Ordinary requests still use protocol 1. Old clients work on upgraded servers until the owner enables grants. Token requests use protocol 2 so an old server refuses them. New settings are omitted unless supplied. An old hostd refuses unknown settings before replacing an app. Grants need no schema change. The previous hostd can still open the database. It cannot enforce grants or restore the new settings, so do not downgrade a server that uses them.
 
 ## 6. Setting up a server
 
@@ -307,14 +320,19 @@ In the project, `alchemy logs --stage prod` queries deployed resources. Its `--l
 **Which files are sent.** With a `.dockerignore`, its rules decide. Without one, git decides: ignored files stay out. `.git` and `.alchemy` are never sent. Untracked files such as `.env` or `.env.local` stop the deploy instead of ending up in an image.
 
 **What a build may use**
-- One build runs at a time, with at most 80 % of the memory that is free when it starts.
+- One build runs at a time on Docker's default builder in `avpsbuild.slice`, with at most 80 % of the memory that is free when it starts.
+- With grants, hostd scopes upload IDs, build tags, cache mounts and the cached result of every `RUN` to each stack and stage. For the last two it sets `BUILDKIT_CACHE_MOUNT_NS` and the build's host name to values made from its own key. Build arguments starting with `BUILDKIT_` are reserved. Registry logins are never given to builds.
+- With grants, Docker's built-in Dockerfile reader is always used. hostd turns a first line such as `# syntax=` into a plain comment, because another reader could open every image on the server by name. `# escape=` and `# check=` at the top stop working too. The Dockerfile must be a file of at most 4 MiB, not a link or inside a linked folder. `FROM`, `COPY --from` and `RUN --mount=from` always ask the registry, so they cannot name an image that only this server has.
+- hostd checks the stage and lease before reading an upload and again before writing it. Each request carries its length. With grants, nothing else is read without a valid token either, and each token has these limits to itself: 8 MiB for a part of an upload, 32 MiB for state, 4 MiB for the file list of a static site and 2 MiB for other bodies, with at most 64 bodies and 32 MiB arriving at once. State has another such share to itself. The client waits and tries again, and sends at most four parts at the same time. Without grants, a request can have 64 MiB.
 - It needs 1 GB of free disk to start, and stops if less than 0.5 GB is left. It may take 30 minutes and receive 2 GB of files.
 - If the server runs out of memory for the build, the build fails. Running apps are not affected.
 
 **Secrets.** Build arguments stay readable in an image, so secret ones are refused. Use `env`.
 
 ### Prebuilt images
-Prebuilt images need a digest, because tags can move. Private registries are not supported yet, also not for a Dockerfile's base image.
+Prebuilt images need a digest because tags can move. A tag before `@sha256:…` is optional. With grants, use a lower-case repository name. Bare local image IDs and hostd's own tags are refused. Only the longest matching prefix for that stage supplies a login for a pull. Use `auths[registry].auth` in a Docker config, without credential helpers. Docker Hub aliases are unsupported for private pulls.
+
+A registry grant protects the login alone. Anyone who knows a cached image's digest can use it, so keep secrets out of images.
 
 ### Static sites
 
@@ -408,12 +426,14 @@ The first two rows work today.
 **Other programs that write your Caddyfile** can remove our `import` line. New releases then stop and say so. But when Caddy loads that file, the apps that we run are unreachable until the line is back.
 
 ### Moving a handwritten site
-`npx alchemy-vps take-over deploy@example.com <domain>` hands over a site that you run by hand. It needs the same rights as `init`, so a CI key can never take a site or its data.
+`bunx alchemy-vps take-over deploy@example.com <domain>` hands over a site that you run by hand. It needs the same rights as `init`, so a CI key can never take a site or its data.
 
 1. **Hand over.** It shows the container, its data, the names of its settings and the Caddy block. After your approval, one import line with the same content replaces the block. The site does not notice.
 2. **The first deploy is the move.** Use only the original domain. Add other names in a later release. During maintenance, hostd stops the old container, copies and compares its data, then starts and checks the app before opening it. If anything fails, the old container comes back.
 3. **`--undo` goes back**, before or after the move. The new data goes with it, unless you add `--old-data`. If the old container does not start, the app stays. Afterwards your Caddyfile is exactly as it was.
 4. **`--finish`** removes the last line about the old site, and prints the commands that delete the old container and its data. It never deletes them itself.
+
+On a protected server the owner must also list the domain in the stage's `takeOver` array. For one plain `reverse_proxy` with `request_body`, `encode zstd gzip` or literal response headers, the first deploy checks `maxBody`, `compress` and `headers` before moving data. Simplify fractional limits and headers with JSON or placeholders before take-over. More complex blocks such as imports still get the existing warning. The owner must review those by hand.
 
 The move only reads the old volume. Only `--undo` writes to it, and first keeps its previous content on the server.
 
@@ -477,7 +497,7 @@ yield* Vps.Backup("nightly", {
 - A backup covers what you list, plus this stack's saved state and what is needed to start its apps again.
 - SQLite files and Postgres databases are copied safely while running. Other files are copied as they are.
 - Backups are encrypted with a key that is not kept on the server. They run separately from `hostd` and report when the last good one was made.
-- `npx alchemy-vps restore` brings a stack back on the same or an empty server.
+- `bunx alchemy-vps restore` brings a stack back on the same or an empty server.
 
 ### Without backups
 If the server or its disk is lost, **the data, the saved state and the release history are lost with it.** You can deploy the code again, but the apps start empty. `alchemy plan` prints one line when an app with a volume or a database has no backup. It never blocks a deploy.
@@ -495,7 +515,7 @@ If the server or its disk is lost, **the data, the saved state and the release h
 - We planted fake secrets. They did not appear in saved state, plans, command output, error messages, `hostd`'s or Caddy's logs, or the process list. The same holds for CI and builds: we searched the workflow's output with GitHub's masking turned off, the image, and the process lists of the laptop, CI and the server.
 - `hostd` keeps the secrets of the live release and the last three in its database, which only root can read. Older ones are erased.
 - Snapshots, the copies made by `--undo`, and backups can contain personal data. Only root can read the first two. The last three snapshots of an app are kept. A copy made by `--undo` stays until you delete it; the command prints where it is. Backups need a schedule for deleting them.
-- **A CI key gives access to the data of every app on the server**, because new code for an app can read that app's data.
+- A CI key can access data through any app it may replace. Without grants that means every app on the server.
 - `init` and `take-over` run as root in a folder that another user may own. They never write through a link that somebody put there.
 - Anyone with root on the server can read the secrets of running apps.
 - Anyone who can push to a branch that CI deploys can run code on the server, inside a container. Protect that branch.
@@ -635,7 +655,7 @@ Enable issues and [allow GitHub Actions to create pull requests](https://docs.gi
 - **Caddy in a container with its own network.**
 - **Deploying from GitHub** has no test of its own. The tests run the deploy workflow with `act`, a program that runs GitHub workflows locally. One site in production deploys from GitHub.
 - **Backups and database migrations.** Losing the server still means losing its data.
-- **Secrets during a build**, and **private registries.** Later, when an app needs one.
+- **Secrets during a build**, including logins for private base images.
 - **`sudo` with a password.** `init` needs root or passwordless `sudo`.
 - **Renaming an app** while keeping its domain takes two deploys, and its volume stays with the old name.
 - **New certificates from Let's Encrypt** have no test. The test machines use test certificates.

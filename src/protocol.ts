@@ -2,6 +2,8 @@
 
 /** Raised when an older client or server could misunderstand a request. */
 export const PROTOCOL = 1;
+/** A server that does not understand tokens must refuse a request carrying one. */
+export const GRANTS_PROTOCOL = 2;
 
 export interface AppRef {
   readonly stack: string;
@@ -26,6 +28,9 @@ export interface VolumeSpec {
 }
 
 export interface AppSpec extends ContainerSpec {
+  readonly maxBody?: string;
+  readonly compress?: boolean;
+  readonly headers?: Readonly<Record<string, string | null>>;
   readonly domain?: string;
   readonly alsoAt?: readonly string[];
   readonly redirectFrom?: readonly string[];
@@ -36,6 +41,12 @@ export interface AppSpec extends ContainerSpec {
 }
 
 export interface ContainerSpec {
+  readonly readOnly?: boolean;
+  readonly tmpfs?: Readonly<Record<string, { size: string; exec?: boolean }>>;
+  readonly dropCapabilities?: boolean;
+  readonly command?: readonly string[];
+  readonly externalNetworks?: readonly string[];
+  readonly envFrom?: readonly string[];
   /** Pinned: `name@sha256:...`, `sha256:...` for an image that is already on the server, or `source:...` for one that hostd built. */
   readonly image: string;
   readonly volumes: readonly VolumeSpec[];
@@ -51,7 +62,6 @@ export interface ContainerSpec {
 export interface JobSpec extends ContainerSpec {
   readonly schedule: string;
   readonly timeZone?: string;
-  readonly command?: readonly string[];
   readonly timeoutMinutes?: number;
 }
 
@@ -155,6 +165,8 @@ export interface OpView {
 }
 
 export interface Comparison {
+  /** Opaque, only used between plan and apply. */
+  readonly envVersion?: string;
   /** What is live now, or null when the app does not exist on the server. */
   readonly live: OpView | null;
   /** Is the live release exactly what was asked for? */
@@ -175,6 +187,7 @@ export interface AppStatus {
 }
 
 export interface Identity {
+  readonly serverGrants?: true;
   readonly serverId: string;
   readonly protocol: number;
   readonly version: string;
@@ -213,6 +226,7 @@ export interface TakeOverView {
   readonly volumes?: readonly string[];
 }
 export interface OldSite {
+  readonly options?: Pick<AppSpec, "maxBody" | "compress" | "headers">;
   readonly file: string;
   readonly block: string;
   /** Directives of the block that our own route does not have. */

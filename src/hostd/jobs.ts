@@ -10,6 +10,7 @@ import { available, discardImage, saveImage, sweepImages } from "./job-images.ts
 import { schedule } from "./job-runner.ts";
 import { boot, busy, clock, consider, enqueue, job, plan, receipt, recent, runOf, settings, viewRun, wall, type Job } from "./job-state.ts";
 import { underLease } from "./leases.ts";
+import { materialize, recheck } from "./release-grants.ts";
 import { limitsOf } from "./limits.ts";
 import { assertNamesFree, dropNetwork, forgetNetworks, prepareNetworks } from "./networks.ts";
 import { assertContainer, canonical, checkAccepting, CONTAINER_SETTINGS, exclusive, idOf, kept, root, track, view } from "./releases.ts";
@@ -70,6 +71,7 @@ async function deploy(op: Op) {
     await step("job-image", () => saveImage(op));
     await step("job-volumes", () => createVolumes(op));
     await step("job-commit", () => db.transaction(() => {
+      recheck(op, settings(op));
       const now = wall();
       consider(job(op.app)!, now); // a time that has just come still belongs to the old version
       db.query("UPDATE jobs SET current=?,stop_at=NULL,stop_boot=NULL WHERE app=?").run(op.id, op.app);
@@ -123,19 +125,16 @@ export function recover() {
 function fields(data: unknown, names: string[]) {
   assertFields(data, names, "Invalid or unknown job settings. Check the settings and the server version.");
 }
-function validate(spec: JobSpec) {
-  fields(spec, [...CONTAINER_SETTINGS, "command", "schedule", "timeZone", "timeoutMinutes"]);
+function validate(ref: AppRef, spec: JobSpec, approved?: string) {
+  fields(spec, [...CONTAINER_SETTINGS, "schedule", "timeZone", "timeoutMinutes"]);
   assertContainer(spec);
-  const { command, timeoutMinutes } = spec;
-  if (command !== undefined && (!Array.isArray(command) || !command[0] || command.length > 256 ||
-    command.some((s) => typeof s !== "string" || s.length > 32768 || s.includes("\0"))))
-    throw new Refused(400, "command must be a non-empty list of text arguments.");
+  const { timeoutMinutes } = spec;
   if (timeoutMinutes !== undefined && (!Number.isSafeInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 10080))
     throw new Refused(400, "timeoutMinutes must be a whole number from 1 to 10080.");
   try { nextRun(spec, wall()); }
   catch (e) { throw new Refused(400, (e as Error).message); }
-  const { secrets, ...rest } = spec;
-  return { spec: canonical(rest), secrets: canonical(secrets) };
+  const wanted = materialize(ref, spec, approved);
+  return { spec: canonical(wanted.settings), secrets: canonical(wanted.secrets), envVersion: wanted.envVersion };
 }
 const same = (j: Job | null, op: Op | null, wanted?: ReturnType<typeof validate>) =>
   !!wanted && !!j?.next && !!op && op.spec === wanted.spec && op.secrets === wanted.secrets && available(op);
@@ -150,6 +149,7 @@ function manual(j: Job | null, ref: AppRef, key: string) {
     return { id: seen.run };
   }
   if (!j?.next) throw new Refused(404, "This job has no active schedule.");
+  recheck(ref, settings(current(j)!));
   const id = enqueue(j, key);
   db.query("INSERT INTO job_requests(key,app,run,lease) SELECT ?,?,?,number FROM leases WHERE stack=? AND stage=?").run(key, app, id, ref.stack, ref.stage);
   return { id };
@@ -174,7 +174,7 @@ function accept({ body, held, client, path }: Asked, ref: AppRef) {
     let spec = "{}", secrets: string | null = null, target: Op | undefined;
     const deleting = path === "/jobs/delete";
     if (path === "/jobs/release") {
-      const wanted = validate(body.spec);
+      const wanted = validate(ref, body.spec, body.envVersion);
       if (same(j, live, wanted)) return { op: live! };
       ({ spec, secrets } = wanted);
     } else {
@@ -184,6 +184,7 @@ function accept({ body, held, client, path }: Asked, ref: AppRef) {
         if (!target) throw new Refused(404, "No such earlier release of this job is kept.");
         ({ spec, secrets } = target);
         assertContainer({ ...settings(target), secrets: JSON.parse(secrets!) });
+        recheck(ref, settings(target));
       }
     }
     if (deleting) {
@@ -211,7 +212,7 @@ function accept({ body, held, client, path }: Asked, ref: AppRef) {
 }
 
 const paths: Record<string, string[]> = {
-  "/jobs/compare": ["spec"], "/jobs/release": ["key", "spec"], "/jobs/rollback": ["key", "to"],
+  "/jobs/compare": ["spec"], "/jobs/release": ["key", "spec", "envVersion"], "/jobs/rollback": ["key", "to"],
   "/jobs/delete": ["key"], "/jobs/run": ["key"], "/jobs/result": ["run"],
 };
 export const handle: Handler = async (request) => {
@@ -236,7 +237,8 @@ export const handle: Handler = async (request) => {
     }
     checkKinds({ kind: "job", id: app });
     const j = job(app), live = current(j);
-    return Response.json({ live: live && view(live), same: same(j, live, body.spec === undefined ? undefined : validate(body.spec)) });
+    const wanted = body.spec === undefined ? undefined : validate(ref, body.spec);
+    return Response.json({ live: live && view(live), same: same(j, live, wanted), envVersion: wanted?.envVersion });
   }
   return Response.json(await step(path === "/jobs/run" ? "job-manual" : "job-accept", () => accept(request, ref)));
 };

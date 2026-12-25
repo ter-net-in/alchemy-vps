@@ -53,8 +53,9 @@ grep -c ' avps-ci:${name}$' ${KEYS} 2>/dev/null || true`)).split("\n");
   - let it reach hostd on ${target.destination}, as the user ${USER}. It cannot run commands or reach anything else there
   - replace the key named "${name}" on the server, if there is one
 
-Whoever has this key can deploy, roll back and delete every app that alchemy-vps manages on this server. New code for
-an app can read that app's data, so this key gives access to the data of all of them.\n`);
+Without server grants, this key can deploy, roll back and delete every app on the server.
+With grants, also set ALCHEMY_VPS_TOKEN in CI for the stages it may use.
+New code for an app can read that app's data.\n`);
   if (!yes && !(await confirm("Go ahead?"))) throw new Stop("Nothing was changed.");
 
   mkdirSync(folder, { recursive: true, mode: 0o700 });
