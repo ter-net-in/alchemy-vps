@@ -64,6 +64,16 @@ By default `test/upgrade.ts` runs the pinned version twice as a control. Set `UP
 
 The empty-server tests run separately from the shared VMs. `bash test/blank.sh ubuntu` runs the interruption tests on port 2222. `bash test/blank.sh debian` uses port 22 and a machine with swap already set up. Each creates its own plain Lima VM with one CPU, 1 GiB RAM and 6 GiB disk, needs IPv4 and IPv6 on `lima0`, and deletes the VM on exit. The default `test/all.sh` includes both.
 
+## Releases
+
+1. Raise `version` in `package.json` and in the dependencies of `examples/github-actions/package.json`, and push to `main`. The quick tests check that the two agree.
+2. Create a GitHub release with the tag `v` and that version, such as `v0.1.1`. The **Release** workflow checks and packs it, and sends it to npm without a stored token.
+3. Look at it under **Staged Packages** on npmjs.com and approve it. Until then nobody can install it. A published version number can never be used again.
+
+npm must know the workflow first: in the package's settings, add a trusted publisher for GitHub Actions with the organization `ter-net-in`, the repository `alchemy-vps` and the workflow `release.yml`. Do not allow direct publishing. npm forgets a new trusted publisher that does not publish within 2 days, so add it just before a release.
+
+Start the workflow by hand to rehearse: it checks and packs, and sends nothing.
+
 ## Experiments
 
 Throwaway code that tested the two riskiest ideas before `hostd` was built.
