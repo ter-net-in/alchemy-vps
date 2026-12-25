@@ -3,17 +3,25 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-export interface Versions { alchemy: string; effect: string }
-export interface Proposal extends Versions { lock: string }
+export interface Versions {
+  alchemy: string;
+  effect: string;
+}
+
+export interface Proposal extends Versions {
+  lock: string;
+}
 
 export const exact = (v: unknown): v is string =>
-  typeof v === "string" && /^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})(-(alpha|beta|rc)\.(0|[1-9]\d{0,7}))?$/.test(v);
+  typeof v === "string" &&
+  /^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})(-(alpha|beta|rc)\.(0|[1-9]\d{0,7}))?$/.test(v);
 
 export const manifests = ["package.json", "examples/github-actions/package.json"];
 
 /** Rebuild the manifests from the base checkout. Never accept a patch or path from a test. */
 export function updates(root: string, { alchemy, effect }: Versions) {
-  if (!exact(alchemy) || !alchemy.startsWith("2.") || !exact(effect)) throw new Error("Expected exact Alchemy v2 and Effect versions");
+  if (!exact(alchemy) || !alchemy.startsWith("2.") || !exact(effect))
+    throw new Error("Expected exact Alchemy v2 and Effect versions");
   const files: Record<string, string> = {};
   for (const path of manifests) {
     const pkg = JSON.parse(readFileSync(join(root, path), "utf8"));
@@ -54,6 +62,7 @@ export const checks = {
   alchemy: "Alchemy CLI (test/alchemy.ts)",
   source: "Dockerfile builds (test/source.ts)",
 };
+
 export type Outcome = keyof typeof checks | "pass";
 
 export function outcome(text: string): Outcome {

@@ -45,32 +45,36 @@ interface AppSettings extends ContainerProps {
   strategy: "replace";
 }
 
-export type AppProps = AppSettings & ({
-  /** Limit the request body, for example "17MB". */
-  maxBody?: string;
-  /** Offer zstd and gzip. */
-  compress?: boolean;
-  /** Set a response header, or remove it with null. */
-  headers?: Record<string, string | null>;
-  /** Must already point to the server. Caddy gets the certificate. */
-  domain: string;
-  /** Other domains that serve this app. */
-  alsoAt?: readonly string[];
-  /** Permanent redirects to the primary domain, keeping the path and query. */
-  redirectFrom?: readonly string[];
-  /** The port the app listens on inside its container. */
-  port: number;
-} | {
-  /** Without a domain the app is private. */
-  domain?: never;
-  maxBody?: never;
-  compress?: never;
-  headers?: never;
-  alsoAt?: never;
-  redirectFrom?: never;
-  /** Checked directly. Omit for a worker that must stay running for ten seconds. */
-  port?: number;
-});
+export type AppProps = AppSettings &
+  (
+    | {
+        /** Limit the request body, for example "17MB". */
+        maxBody?: string;
+        /** Offer zstd and gzip. */
+        compress?: boolean;
+        /** Set a response header, or remove it with null. */
+        headers?: Record<string, string | null>;
+        /** Must already point to the server. Caddy gets the certificate. */
+        domain: string;
+        /** Other domains that serve this app. */
+        alsoAt?: readonly string[];
+        /** Permanent redirects to the primary domain, keeping the path and query. */
+        redirectFrom?: readonly string[];
+        /** The port the app listens on inside its container. */
+        port: number;
+      }
+    | {
+        /** Without a domain the app is private. */
+        domain?: never;
+        maxBody?: never;
+        compress?: never;
+        headers?: never;
+        alsoAt?: never;
+        redirectFrom?: never;
+        /** Checked directly. Omit for a worker that must stay running for ten seconds. */
+        port?: number;
+      }
+  );
 
 export interface AppAttributes {
   url?: string;
@@ -91,7 +95,9 @@ export function toSpec(props: AppProps, image: string): AppSpec {
     ...(props.headers !== undefined && { headers: props.headers }),
     ...(props.domain === undefined ? {} : { domain: props.domain.toLowerCase() }),
     ...(props.alsoAt === undefined ? {} : { alsoAt: props.alsoAt.map((d) => d.toLowerCase()).sort() }),
-    ...(props.redirectFrom === undefined ? {} : { redirectFrom: props.redirectFrom.map((d) => d.toLowerCase()).sort() }),
+    ...(props.redirectFrom === undefined
+      ? {}
+      : { redirectFrom: props.redirectFrom.map((d) => d.toLowerCase()).sort() }),
     ...(props.port === undefined ? {} : { port: props.port }),
     health: props.health ?? "/",
     healthSeconds: props.healthSeconds ?? 60,

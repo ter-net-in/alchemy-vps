@@ -9,7 +9,9 @@ export const sourceOf = (op: Op): LogSource => ({
   labels: labelsOf(op),
   secrets: [
     ...Object.values<string>(JSON.parse(op.secrets ?? "{}")),
-    ...Object.values(specOf(op).databases ?? {}).map((name) => find({ stack: op.stack, stage: op.stage, name })?.password ?? ""),
+    ...Object.values(specOf(op).databases ?? {}).map(
+      (name) => find({ stack: op.stack, stage: op.stage, name })?.password ?? "",
+    ),
   ],
 });
 
@@ -30,7 +32,9 @@ export async function keepFailedLog(op: Op) {
     if (!lines) return;
     db.transaction(() => {
       db.query("INSERT INTO failed_logs VALUES (?,?,?)").run(op.id, op.app, lines);
-      db.query("DELETE FROM failed_logs WHERE app=? AND op NOT IN (SELECT op FROM failed_logs WHERE app=? ORDER BY op DESC LIMIT 3)").run(op.app, op.app);
+      db.query(
+        "DELETE FROM failed_logs WHERE app=? AND op NOT IN (SELECT op FROM failed_logs WHERE app=? ORDER BY op DESC LIMIT 3)",
+      ).run(op.app, op.app);
       // The logs of an app that was never live stay until somebody destroys it, which may be never.
       db.query("DELETE FROM failed_logs WHERE op NOT IN (SELECT op FROM failed_logs ORDER BY op DESC LIMIT 50)").run();
     }).immediate();
@@ -44,7 +48,11 @@ export async function logTail(op: Op) {
   const source = sourceOf(op);
   const tail: string[] = [];
   let bytes = 0;
-  for await (const line of containerLogs(name, { ...source, lines: MAX_LOG_LINES, signal: AbortSignal.timeout(3000) })) {
+  for await (const line of containerLogs(name, {
+    ...source,
+    lines: MAX_LOG_LINES,
+    signal: AbortSignal.timeout(3000),
+  })) {
     const record = JSON.stringify(line) + "\n";
     tail.push(record);
     bytes += Buffer.byteLength(record);

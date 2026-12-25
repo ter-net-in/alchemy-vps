@@ -2,7 +2,9 @@
 // nothing about versions, so name them here.
 import { forUser, mismatch } from "./versions.ts";
 
-export const { App, Database, host, HostdError, Job, Providers, StaticSite } = await import("./index.ts").catch((e: Error) => {
-  const found = mismatch();
-  throw found ? forUser(`${found} This version cannot be loaded at all: ${e.message}`) : e;
-});
+export const { App, Database, host, HostdError, Job, Providers, StaticSite } = await import("./index.ts").catch(
+  (e: Error) => {
+    const found = mismatch();
+    throw found ? forUser(`${found} This version cannot be loaded at all: ${e.message}`) : e;
+  },
+);

@@ -18,10 +18,16 @@ export interface Asked {
   /** Who asks, for messages. Not proof of anything. */
   readonly client: string;
 }
+
 /** Refuse with `Refused`. An answer must begin within 10 seconds, because Bun ends a silent request after that. */
 export type Handler = (asked: Asked) => Response | Promise<Response>;
 
 /** A request that is refused with a reason the user can act on. */
 export class Refused extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }

@@ -1,5 +1,15 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { listSite, packSource } from "../src/context.ts";
@@ -9,12 +19,14 @@ const work = join(import.meta.dir, "work");
 mkdirSync(work, { recursive: true });
 const folder = mkdtempSync(join(work, "sites-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
 function put(dir: string, file: string, text = "") {
   const name = join(folder, dir, file);
   mkdirSync(dirname(name), { recursive: true });
   writeFileSync(name, text);
   return name;
 }
+
 async function archive({ listing, hash }: Awaited<ReturnType<typeof listSite>>) {
   const parts: Uint8Array[] = [];
   for await (const part of packSource(null, listing, hash, 512)) parts.push(part);
@@ -35,7 +47,8 @@ test("git-ignored build output is public, hidden names never enter the archive",
   const tar = await archive(first);
   expect(tar.includes("private-")).toBe(false);
   expect(tar.includes("public")).toBe(true);
-  chmodSync(path, 0o755); utimesSync(path, 1, 1);
+  chmodSync(path, 0o755);
+  utimesSync(path, 1, 1);
   put("dist", ".env.local", "other");
   expect((await listSite(dir)).hash).toBe(first.hash);
   writeFileSync(path, "other!");
@@ -60,7 +73,22 @@ test("refuses a FIFO, invalid names and excessive file sizes", async () => {
   expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
   await expect(listSite(dir)).rejects.toThrow("link or special file");
   rmSync(fifo);
-  for (const path of ["/abs", "", ".env", "a/.git/x", "a//b", "a/../b", "a/./b", "a\\b", "a\nb", "a b", "a{b}", "a#b", "x".repeat(241)]) expect(sitePath(path)).toBe(false);
+  for (const path of [
+    "/abs",
+    "",
+    ".env",
+    "a/.git/x",
+    "a//b",
+    "a/../b",
+    "a/./b",
+    "a\\b",
+    "a\nb",
+    "a b",
+    "a{b}",
+    "a#b",
+    "x".repeat(241),
+  ])
+    expect(sitePath(path)).toBe(false);
   const odd = put("odd", "line\nbreak");
   await expect(listSite(dir)).rejects.toThrow("not a safe file name");
   rmSync(odd);

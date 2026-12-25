@@ -13,23 +13,35 @@ function transfer(body: any, client: string) {
   requireStage({ stack, stage });
   checkProject(from);
   checkProject(to);
-  if (!Number.isSafeInteger(registration) || registration < 1 || from === to) throw new Refused(400, "Give the current registration and a different project.");
-  return db.transaction(() => {
-    const owner = ownerOf(stack, stage);
-    if (owner?.project === to) return; // the answer was lost
-    if (owner?.project !== from || owner.registration !== registration) throw new Refused(409, "The registration changed. Run `alchemy-vps stacks` again.");
-    const lease = { ...acquire(stack, stage, client, from), project: from };
-    underLease([lease], stack, stage, () => {
-      db.query("UPDATE stack_owners SET project=?, since=?, registration=? WHERE stack=? AND stage=?").run(to, new Date().toISOString(), lease.number, stack, stage);
-    });
-    release(lease);
-  }).immediate();
+  if (!Number.isSafeInteger(registration) || registration < 1 || from === to)
+    throw new Refused(400, "Give the current registration and a different project.");
+  return db
+    .transaction(() => {
+      const owner = ownerOf(stack, stage);
+      if (owner?.project === to) return; // the answer was lost
+      if (owner?.project !== from || owner.registration !== registration)
+        throw new Refused(409, "The registration changed. Run `alchemy-vps stacks` again.");
+      const lease = { ...acquire(stack, stage, client, from), project: from };
+      underLease([lease], stack, stage, () => {
+        db.query("UPDATE stack_owners SET project=?, since=?, registration=? WHERE stack=? AND stage=?").run(
+          to,
+          new Date().toISOString(),
+          lease.number,
+          stack,
+          stage,
+        );
+      });
+      release(lease);
+    })
+    .immediate();
 }
 
 export const stacks: Handler = async ({ method, path, query, body, held, client, project }) => {
   switch (`${method} ${path}`) {
     case "GET /stacks":
-      return Response.json((db.query("SELECT * FROM stack_owners ORDER BY stack, stage").all() as Stage[]).filter(visible()));
+      return Response.json(
+        (db.query("SELECT * FROM stack_owners ORDER BY stack, stage").all() as Stage[]).filter(visible()),
+      );
     case "GET /stacks/check":
       checkOwner(query.get("stack") ?? "", query.get("stage") ?? "", project);
       return Response.json({});

@@ -6,7 +6,24 @@ import { step } from "./failpoints.ts";
 import { logTail } from "./failed-logs.ts";
 import { restoreImage } from "./job-images.ts";
 import { recheck } from "./release-grants.ts";
-import { anyDue, boot, clock, consider, due, duration, expired, job, operation, pruneRuns, receipt, runOf, settings, wall, watched, type Run } from "./job-state.ts";
+import {
+  anyDue,
+  boot,
+  clock,
+  consider,
+  due,
+  duration,
+  expired,
+  job,
+  operation,
+  pruneRuns,
+  receipt,
+  runOf,
+  settings,
+  wall,
+  watched,
+  type Run,
+} from "./job-state.ts";
 import { outOfMemory } from "./limits.ts";
 import { log, uptime } from "./util.ts";
 import { assertVolumes, volumeOwner } from "./volumes.ts";
@@ -18,22 +35,29 @@ function daemon() {
     if (!/^\d+$/.test(pid)) return;
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return `${pid}:${stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]}`;
-  } catch { return; }
+  } catch {
+    return;
+  }
 }
 
 async function ready(op: Op) {
   if (!settings(op).databases) return;
   for (const until = clock() + 30_000; ; await Bun.sleep(500)) {
-    try { return await assertDatabasesReady(op); }
-    catch (e) { if (clock() >= until || job(op.app)?.stop_at != null) throw e; }
+    try {
+      return await assertDatabasesReady(op);
+    } catch (e) {
+      if (clock() >= until || job(op.app)?.stop_at != null) throw e;
+    }
   }
 }
 
-const finish = (r: Run, result: string, code: number) => step("job-result", () => {
-  if (result === "interrupted") watched.delete(r.id); // nobody knows when it ended
-  db.query("UPDATE job_runs SET phase='finishing',result=?,duration=?,code=? WHERE id=? AND phase IN ('preparing','running')")
-    .run(result, duration(r), code, r.id);
-});
+const finish = (r: Run, result: string, code: number) =>
+  step("job-result", () => {
+    if (result === "interrupted") watched.delete(r.id); // nobody knows when it ended
+    db.query(
+      "UPDATE job_runs SET phase='finishing',result=?,duration=?,code=? WHERE id=? AND phase IN ('preparing','running')",
+    ).run(result, duration(r), code, r.id);
+  });
 
 async function start(r: Run, op: Op) {
   if (job(r.app)?.stop_at != null) return finish(r, "cancelled", 125);
@@ -59,12 +83,19 @@ async function start(r: Run, op: Op) {
   }
   if (job(r.app)?.stop_at != null) return finish(r, "cancelled", 125);
   const instance = daemon();
-  if (r.key) try { recheck(op, settings(op)); } catch { return finish(r, "could not start: check the owner's grants", 125); }
+  if (r.key)
+    try {
+      recheck(op, settings(op));
+    } catch {
+      return finish(r, "could not start: check the owner's grants", 125);
+    }
   if (!instance) return finish(r, "Docker is not ready", 125);
   // From here on nobody may repeat the start, even after losing its reply. Docker can start an exited container again.
   await step("job-intent", () =>
-    db.query("UPDATE job_runs SET phase='running',start=?,since=?,boot=?,daemon=?,container=? WHERE id=?")
-      .run(wall(), clock(), boot, instance, container, r.id));
+    db
+      .query("UPDATE job_runs SET phase='running',start=?,since=?,boot=?,daemon=?,container=? WHERE id=?")
+      .run(wall(), clock(), boot, instance, container, r.id),
+  );
   await step("job-start", () => docker("POST", `/containers/${container}/start`, undefined, [], true).catch(() => {}));
 }
 
@@ -77,7 +108,7 @@ async function watch(r: Run, op: Op) {
       if (c.State.Error) return finish(r, "could not start", 125);
       if (c.State.Status === "created") return finish(r, "interrupted", 125);
       const code = c.State.ExitCode;
-      const oom = c.State.OOMKilled || ((code !== 0 || settings(op).memory) && await outOfMemory(op));
+      const oom = c.State.OOMKilled || ((code !== 0 || settings(op).memory) && (await outOfMemory(op)));
       return finish(r, oom ? "ran out of memory" : code === 0 ? "succeeded" : `exit ${code}`, code);
     }
     watched.add(r.id);
@@ -100,21 +131,29 @@ async function settle(r: Run, op: Op) {
   }).catch(() => log(`Could not keep the log of job run ${r.id}.`));
   // Fence out an uncertain start before another run can reserve this job. An exited container
   // has no restart policy and no outstanding start. Its disposal can wait without blocking a job.
-  const removed = await step("job-remove", () => removeContainer(op)).then(() => true, (e) => {
-    if (!exited) throw e;
-    return false;
-  });
-  await step("job-done", () => db.transaction(() => {
-    // If the timer is late, a time that fell during this run is still a skip.
-    if (watched.has(r.id)) consider(job(r.app)!, wall());
-    if (!removed) db.query("INSERT OR IGNORE INTO job_containers VALUES (?,?)").run(r.id, op.id);
-    db.query("UPDATE job_runs SET phase='done' WHERE id=? AND phase='finishing'").run(r.id);
-    receipt({ ...r, phase: "done" });
-    pruneRuns(r.app);
-  }).immediate());
+  const removed = await step("job-remove", () => removeContainer(op)).then(
+    () => true,
+    (e) => {
+      if (!exited) throw e;
+      return false;
+    },
+  );
+  await step("job-done", () =>
+    db
+      .transaction(() => {
+        // If the timer is late, a time that fell during this run is still a skip.
+        if (watched.has(r.id)) consider(job(r.app)!, wall());
+        if (!removed) db.query("INSERT OR IGNORE INTO job_containers VALUES (?,?)").run(r.id, op.id);
+        db.query("UPDATE job_runs SET phase='done' WHERE id=? AND phase='finishing'").run(r.id);
+        receipt({ ...r, phase: "done" });
+        pruneRuns(r.app);
+      })
+      .immediate(),
+  );
 }
 
 const workers = new Set<number>();
+
 async function work(row: Run) {
   const op = operation(row);
   for (;;) {
@@ -131,18 +170,31 @@ export function schedule(clean: (app: string) => void) {
   const tick = async () => {
     try {
       if (anyDue()) await step("job-due", due);
-      const rows = db.query(`SELECT * FROM job_runs WHERE phase!='done' ORDER BY phase='queued',id LIMIT 3`).all() as Run[];
+      const rows = db
+        .query(`SELECT * FROM job_runs WHERE phase!='done' ORDER BY phase='queued',id LIMIT 3`)
+        .all() as Run[];
       for (const row of rows) {
         if (workers.has(row.id) || workers.size >= 3 || (row.phase === "queued" && uptime() < 10_000)) continue;
         if (row.phase === "queued") db.query("UPDATE job_runs SET phase='preparing' WHERE id=?").run(row.id);
         workers.add(row.id);
-        void work(row).then(() => clean(row.app), async () => {
-          log(`Could not finish job run ${row.id}. Trying again.`);
-          await Bun.sleep(2000);
-        }).finally(() => { workers.delete(row.id); watched.delete(row.id); });
+        void work(row)
+          .then(
+            () => clean(row.app),
+            async () => {
+              log(`Could not finish job run ${row.id}. Trying again.`);
+              await Bun.sleep(2000);
+            },
+          )
+          .finally(() => {
+            workers.delete(row.id);
+            watched.delete(row.id);
+          });
       }
-    } catch { log("Could not check the job schedule. Trying again."); }
+    } catch {
+      log("Could not check the job schedule. Trying again.");
+    }
     setTimeout(tick, 500);
   };
+
   void tick();
 }

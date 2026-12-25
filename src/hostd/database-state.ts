@@ -23,10 +23,15 @@ export function openedBy(row: Row) {
 
 export const find = ({ stack, stage, name }: DatabaseRef) =>
   db.query("SELECT * FROM databases WHERE stack=? AND stage=? AND name=?").get(stack, stage, name) as Row | null;
+
 export const inventory = () => db.query("SELECT * FROM databases ORDER BY stack,stage,name").all() as Row[];
+
 export const busy = (id: string) => !!db.query("SELECT 1 FROM database_changes WHERE id=? AND done=0").get(id);
+
 export const dockerName = (row: Row) => `avps-db-${row.id}`;
+
 export const volumeName = (row: Row) => `${dockerName(row)}-data`;
+
 export const networkName = (row: Row) => `${dockerName(row)}-net`;
 
 // Alchemy separates namespace components of a full name with a slash.
@@ -45,7 +50,10 @@ export function assertDatabaseSettings({ databases, env, secrets }: ContainerSpe
 }
 
 /** Checked in the release transaction, also on rollback. A request never supplies another stack or stage here. */
-export function databasesOf({ stack, stage }: Pick<DatabaseRef, "stack" | "stage">, spec: Pick<ContainerSpec, "databases">) {
+export function databasesOf(
+  { stack, stage }: Pick<DatabaseRef, "stack" | "stage">,
+  spec: Pick<ContainerSpec, "databases">,
+) {
   return Object.entries(spec.databases ?? {}).map(([key, name]) => {
     const row = find({ stack, stage, name });
     if (!row || row.state !== "active" || !row.initialized)
@@ -57,22 +65,34 @@ export function databasesOf({ stack, stage }: Pick<DatabaseRef, "stack" | "stage
 
 /** An in-flight release can still need either version. Permanent erasure also protects every possible rollback. */
 export function assertUnused(ref: DatabaseRef, erase: boolean) {
-  const use = db.query(`SELECT o.name FROM ops o, json_each(o.spec,'$.databases') d
+  const use = db
+    .query(
+      `SELECT o.name FROM ops o, json_each(o.spec,'$.databases') d
     WHERE o.stack=? AND o.stage=? AND o.kind IN ('release','job') AND d.value=? AND (
       o.id IN (SELECT current FROM apps) OR o.id IN (SELECT current FROM jobs)
       OR o.id IN (SELECT op FROM job_runs WHERE phase!='done') OR o.phase NOT IN ${SETTLED}
       OR o.id IN (SELECT previous FROM ops WHERE phase NOT IN ${SETTLED})
-      OR (? AND o.secrets IS NOT NULL)) LIMIT 1`).get(ref.stack, ref.stage, ref.name, Number(erase)) as { name: string } | null;
-  if (use) throw new Refused(409, `database ${ref.name} is still used by ${use.name}${erase ? " or one of its kept releases" : ""}`);
+      OR (? AND o.secrets IS NOT NULL)) LIMIT 1`,
+    )
+    .get(ref.stack, ref.stage, ref.name, Number(erase)) as { name: string } | null;
+  if (use)
+    throw new Refused(
+      409,
+      `database ${ref.name} is still used by ${use.name}${erase ? " or one of its kept releases" : ""}`,
+    );
 }
 
 export function databaseBindings(op: Op, spec: Omit<ContainerSpec, "secrets">) {
   const env: Record<string, string> = {};
-  const mounts = new Map<string, { Type: string; Source: string; Target: string; VolumeOptions: { NoCopy: boolean } }>();
+  const mounts = new Map<
+    string,
+    { Type: string; Source: string; Target: string; VolumeOptions: { NoCopy: boolean } }
+  >();
   for (const { key, row } of databasesOf(op, spec)) {
     const { value, mount } = configure(JSON.parse(row.spec), row).bind(dockerName(row), row.password);
     env[key] = value;
-    if (mount) mounts.set(row.id, { Type: "volume", Source: volumeName(row), Target: mount, VolumeOptions: { NoCopy: true } });
+    if (mount)
+      mounts.set(row.id, { Type: "volume", Source: volumeName(row), Target: mount, VolumeOptions: { NoCopy: true } });
   }
   return { env, mounts: [...mounts.values()] };
 }

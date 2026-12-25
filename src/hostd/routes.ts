@@ -16,6 +16,7 @@ const DRAIN_MS = 30_000;
 const HIDDEN: Phase[] = ["maintenance", "old-stopped", "snapshotted", "starting"];
 
 const isHidden = (op: Op | null) => !!op && (HIDDEN.includes(op.phase) || (op.phase === "undoing" && !!op.old_touched));
+
 const MAINTENANCE = `\theader Retry-After 5\n\trespond "Down for maintenance, back in a moment." 503\n`;
 
 /** Sites that are not apps, as complete blocks for the Caddyfile. A feature adds a function here. Read them from the database. */
@@ -24,8 +25,13 @@ export const otherSites: (() => string[])[] = [siteRoutes];
 function render() {
   const sites: string[] = [];
   const checks: string[] = [];
+
   // Lets hostd reach one exact release through Caddy, also while visitors cannot.
-  const check = (op: Op) => checks.push(`\t@r${op.id} header X-Avps-Release ${op.id}\n\thandle @r${op.id} {\n\t\treverse_proxy 127.0.0.1:${op.port}\n\t}\n`);
+  const check = (op: Op) =>
+    checks.push(
+      `\t@r${op.id} header X-Avps-Release ${op.id}\n\thandle @r${op.id} {\n\t\treverse_proxy 127.0.0.1:${op.port}\n\t}\n`,
+    );
+
   for (const { app } of db.query("SELECT app FROM apps ORDER BY app").all() as { app: string }[]) {
     const current = currentOf(app);
     const active = activeOp(app);
@@ -34,7 +40,8 @@ function render() {
     const { domain, alsoAt = [], redirectFrom = [] } = specOf(current);
     if (!domain) continue;
     check(current);
-    const serve = (name: string, content: string) => sites.push(`${name} {\n${isHidden(active) ? MAINTENANCE : content}}\n`);
+    const serve = (name: string, content: string) =>
+      sites.push(`${name} {\n${isHidden(active) ? MAINTENANCE : content}}\n`);
     for (const name of [domain, ...alsoAt]) serve(name, proxy(specOf(current), current.port));
     for (const name of redirectFrom) serve(name, `\tredir /* https://${domain}{uri} permanent\n`);
   }
@@ -55,6 +62,7 @@ function render() {
 const oneAtATime = lock();
 /** What Caddy certainly has. A reload closes WebSockets on every site, so it is skipped when nothing changed. */
 let loaded: string | undefined;
+
 /** The startup file is written before Caddy is told, so a Caddy that restarts by itself serves the same routes. */
 export const publishRoutes = () =>
   oneAtATime(async () => {
@@ -92,17 +100,25 @@ export async function assertDomainFree(names: string | readonly string[], how?: 
   if (ours.has(`${CHECK} {`) && !JSON.stringify(adapted).includes(`127.0.0.1:${config.checkPort}`))
     throw new Error(`${CADDYFILE} no longer imports our routes. Run \`alchemy-vps init\` to repair that.`);
   const hosts = new Set<string>();
+
   const walk = (node: any) => {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== "object") return;
-    for (const m of Array.isArray(node.match) ? node.match : []) for (const h of m?.host ?? []) hosts.add(String(h).toLowerCase());
+    for (const m of Array.isArray(node.match) ? node.match : [])
+      for (const h of m?.host ?? []) hosts.add(String(h).toLowerCase());
     Object.values(node).forEach(walk);
   };
+
   walk(adapted.apps?.http);
   for (const domain of typeof names === "string" ? [names] : names) {
     const wildcard = `*.${domain.split(".").slice(1).join(".")}`;
-    if ((hosts.has(wildcard) && how !== "going back") || (hosts.has(domain) && how !== "taking over" && !ours.has(`${domain} {`)))
-      throw new Error(`${domain} is already served by a site in ${CADDYFILE}. Remove it there first, or hand it over with \`alchemy-vps take-over\`.`);
+    if (
+      (hosts.has(wildcard) && how !== "going back") ||
+      (hosts.has(domain) && how !== "taking over" && !ours.has(`${domain} {`))
+    )
+      throw new Error(
+        `${domain} is already served by a site in ${CADDYFILE}. Remove it there first, or hand it over with \`alchemy-vps take-over\`.`,
+      );
   }
 }
 
@@ -112,16 +128,22 @@ export async function drain(port: number) {
   let quiet = 0;
   while (quiet < 3 && elapsed() < deadline) {
     try {
-      const all = (await (await fetch("http://127.0.0.1:2019/reverse_proxy/upstreams")).json()) as { address: string; num_requests: number }[];
+      const all = (await (await fetch("http://127.0.0.1:2019/reverse_proxy/upstreams")).json()) as {
+        address: string;
+        num_requests: number;
+      }[];
       quiet = all.some((u) => u.address.endsWith(`:${port}`) && u.num_requests > 0) ? 0 : quiet + 1;
-    } catch { quiet++; } // Caddy is down, so it has no open requests either
+    } catch {
+      quiet++;
+    } // Caddy is down, so it has no open requests either
     await Bun.sleep(50);
   }
 }
 
 /** Docker's start timestamp detects restarts between checks. Measure uptime with the monotonic clock. */
 async function waitRunning(op: Op, seconds: number) {
-  let since = elapsed(), started: string | undefined;
+  let since = elapsed(),
+    started: string | undefined;
   const deadline = since + seconds * 1000;
   for (;;) {
     const state = (await inspect(op))?.State;
@@ -130,7 +152,10 @@ async function waitRunning(op: Op, seconds: number) {
     if (started && started !== state.StartedAt) since = now;
     started = state.StartedAt;
     if (now >= since + 10_000 && since + 10_000 <= deadline) return;
-    if (now >= deadline) throw new Error(`a worker must stay running for 10 seconds before the health deadline (healthSeconds is ${seconds})`);
+    if (now >= deadline)
+      throw new Error(
+        `a worker must stay running for 10 seconds before the health deadline (healthSeconds is ${seconds})`,
+      );
     await Bun.sleep(Math.min(250, deadline - now));
   }
 }
@@ -142,16 +167,22 @@ export async function waitHealthy(op: Op, viaCaddy = false) {
   const deadline = elapsed() + healthSeconds * 1000;
   const address = domain ? (viaCaddy ? CHECK : `http://127.0.0.1:${op.port}`) : `http://${await privateIp(op)}:${port}`;
   let last = "no answer";
-  for (let good = 0; good < 3; ) {
+  for (let good = 0; good < 3;) {
     if (elapsed() > deadline) throw new Error(`not healthy within ${healthSeconds} seconds (${last})`);
     if (!(await isRunning(op))) throw new Error("the new version stopped by itself");
     try {
       const r = await fetch(`${address}${health}`, {
-        headers: { "x-avps-release": String(op.id) }, redirect: "manual", keepalive: false, signal: AbortSignal.timeout(5000),
+        headers: { "x-avps-release": String(op.id) },
+        redirect: "manual",
+        keepalive: false,
+        signal: AbortSignal.timeout(5000),
       });
       last = `${health} gives status ${r.status}`;
       good = r.status >= 200 && r.status < 400 ? good + 1 : 0;
-    } catch { good = 0; last = viaCaddy ? "Caddy does not answer" : "no answer"; }
+    } catch {
+      good = 0;
+      last = viaCaddy ? "Caddy does not answer" : "no answer";
+    }
     await Bun.sleep(100);
   }
 }
@@ -159,11 +190,17 @@ export async function waitHealthy(op: Op, viaCaddy = false) {
 /** Does Caddy present a certificate for this domain yet? Reported apart: a slow certificate is not a broken app. */
 export const hasCertificate = (domain: string) =>
   new Promise<boolean>((done) => {
-    const socket = connect({ host: "127.0.0.1", port: 443, servername: domain, rejectUnauthorized: false, timeout: 3000 }, () => {
-      const names = socket.getPeerCertificate()?.subjectaltname ?? "";
-      socket.destroy();
-      done(names.toLowerCase().split(/,\s*/).includes(`dns:${domain}`));
-    });
+    const socket = connect(
+      { host: "127.0.0.1", port: 443, servername: domain, rejectUnauthorized: false, timeout: 3000 },
+      () => {
+        const names = socket.getPeerCertificate()?.subjectaltname ?? "";
+        socket.destroy();
+        done(names.toLowerCase().split(/,\s*/).includes(`dns:${domain}`));
+      },
+    );
     socket.on("error", () => done(false));
-    socket.on("timeout", () => { socket.destroy(); done(false); });
+    socket.on("timeout", () => {
+      socket.destroy();
+      done(false);
+    });
   });

@@ -39,6 +39,8 @@ Places to plug a new part in, so that features do not edit the same lines:
 
 Match the code around you: short files, small functions, plain English names, few comments. A comment says why, not what. Messages to people are plain sentences that say what happened and what to do. Documentation is short and honest, with tables or lists where they help, and says what does not work.
 
+Put one empty line between functions, and around every declaration or block that takes more than one line. Prettier does the rest: run `bun run format` before you commit. It keeps your empty lines but does not add them.
+
 Look up current documentation before you use a library, and read the installed source of `alchemy` and `effect` in `node_modules`: both are betas, and examples on the web are often for older versions.
 
 ## Tests

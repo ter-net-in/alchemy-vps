@@ -6,14 +6,22 @@ const work = `${import.meta.dir}/work`;
 mkdirSync(work, { recursive: true });
 const folder = mkdtempSync(`${work}/projects-`);
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
 function git(cwd: string, ...args: string[]) {
   const r = Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=t@example.test", ...args], { cwd });
   if (r.exitCode) throw new Error("test git command failed");
 }
+
 function id(dir: string, project?: string) {
   const original = process.cwd();
-  try { process.chdir(dir); return projectId(project); } finally { process.chdir(original); }
+  try {
+    process.chdir(dir);
+    return projectId(project);
+  } finally {
+    process.chdir(original);
+  }
 }
+
 function repo(remote?: string) {
   const dir = mkdtempSync(`${folder}/repo-`);
   git(dir, "init", "-q");
@@ -55,7 +63,9 @@ test("a local clone shares the root commit, never a shallow boundary", () => {
 
 test("ambiguous sources stop without revealing a URL, and an explicit project takes priority", () => {
   const broken = repo("https://bot:planted-token@");
-  expect(() => id(broken)).toThrow(/^Cannot identify this Git project\. Set a public name in Vps\.host\(\{ project: "my-project", \.\.\. \}\)\.$/);
+  expect(() => id(broken)).toThrow(
+    /^Cannot identify this Git project\. Set a public name in Vps\.host\(\{ project: "my-project", \.\.\. \}\)\.$/,
+  );
   const a = repo();
   expect(() => id(a)).toThrow(/project:/);
   expect(id(a, "notes/api")).toBe("notes/api");

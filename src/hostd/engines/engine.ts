@@ -12,7 +12,11 @@ export interface Service {
 }
 
 /** An optional callback can configure a temporary server before its clean shutdown. */
-export type Initialize = (command: string[], configure?: (container: string) => Promise<void>, asRoot?: boolean) => Promise<void>;
+export type Initialize = (
+  command: string[],
+  configure?: (container: string) => Promise<void>,
+  asRoot?: boolean,
+) => Promise<void>;
 
 export interface Engine<Settings extends { version: string } = { version: string }> {
   /** Validated and normalized. Stored in SQLite without credentials. */

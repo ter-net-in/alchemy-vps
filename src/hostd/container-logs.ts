@@ -22,7 +22,12 @@ type Container = { Id: string; Name: string; Config: { Labels: Record<string, st
 
 /** Pin the ID after checking the name and labels. A replacement with the same name must never be read. */
 export function logContainerId(c: Container, name: string, labels: LogSource["labels"]) {
-  if (c.Name !== `/${name}` || c.Config.Tty || !Object.keys(labels).length || Object.entries(labels).some(([k, v]) => c.Config.Labels?.[k] !== v))
+  if (
+    c.Name !== `/${name}` ||
+    c.Config.Tty ||
+    !Object.keys(labels).length ||
+    Object.entries(labels).some(([k, v]) => c.Config.Labels?.[k] !== v)
+  )
     throw new Refused(409, "The container no longer matches its record on this server. Refusing to read its log.");
   return c.Id;
 }
@@ -30,7 +35,9 @@ export function logContainerId(c: Container, name: string, labels: LogSource["la
 /** Docker prefixes each stdout/stderr record with eight bytes. HTTP chunks can cut anywhere, even inside that header. */
 async function* frames(body: ReadableStream<Uint8Array>) {
   const frame = Buffer.alloc(64 * 1024); // Docker splits at 16 KiB. Invalid UTF-8 can expand threefold.
-  let at = 0, length = 0, channel = 0;
+  let at = 0,
+    length = 0,
+    channel = 0;
   for await (const chunk of body) {
     for (let i = 0; i < chunk.length;) {
       const need = length || 8;
@@ -55,7 +62,12 @@ async function* frames(body: ReadableStream<Uint8Array>) {
 
 // Strip colours and other terminal controls, including C1 and bidirectional overrides, before matching literal secrets.
 const escapes = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)/g;
-const clean = (s: string) => s.replace(escapes, "").replaceAll("\t", "  ").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
+
+const clean = (s: string) =>
+  s
+    .replace(escapes, "")
+    .replaceAll("\t", "  ")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
 
 /** For any of our non-TTY containers. The caller supplies its name and ownership, never a path from a request. */
 export async function* containerLogs(name: string, options: Options): AsyncGenerator<LogLine> {
@@ -65,16 +77,24 @@ export async function* containerLogs(name: string, options: Options): AsyncGener
     await inspection.body?.cancel();
     throw new Refused(404, "Docker could not find the container. Check which release is live.");
   }
-  const id = logContainerId(await inspection.json() as Container, name, labels);
+  const id = logContainerId((await inspection.json()) as Container, name, labels);
   const query = new URLSearchParams({
-    stdout: "1", stderr: "1", timestamps: "1", tail: String(lines), since: String(Math.floor(since / 1000)), follow: follow ? "1" : "0",
+    stdout: "1",
+    stderr: "1",
+    timestamps: "1",
+    tail: String(lines),
+    since: String(Math.floor(since / 1000)),
+    follow: follow ? "1" : "0",
   });
   const response = await get(`${id}/logs?${query}`, signal);
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new Refused(502, "Docker could not read this container's log.");
   }
-  const secrets = options.secrets.flatMap((s) => s.split("\n").map(clean)).filter((s) => s.length >= MASKED).sort((a, b) => b.length - a.length);
+  const secrets = options.secrets
+    .flatMap((s) => s.split("\n").map(clean))
+    .filter((s) => s.length >= MASKED)
+    .sort((a, b) => b.length - a.length);
   const overlap = secrets.length ? secrets[0]!.length - 1 : 0;
   const partial = new Map<number, LogLine>();
   for await (const { stream, text } of frames(response.body)) {

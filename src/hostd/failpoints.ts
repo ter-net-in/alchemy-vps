@@ -33,8 +33,14 @@ export async function step<T>(name: string, run: () => Promise<T> | T): Promise<
 
 export function debug(path: string, body: any): Response | undefined {
   if (!TESTING) return undefined;
-  if (path === "/debug/failpoint") { armed = body?.at ? body : undefined; return Response.json({ ok: true }); }
-  if (path === "/debug/resume") { resume?.(); return Response.json({ ok: true }); }
+  if (path === "/debug/failpoint") {
+    armed = body?.at ? body : undefined;
+    return Response.json({ ok: true });
+  }
+  if (path === "/debug/resume") {
+    resume?.();
+    return Response.json({ ok: true });
+  }
   if (path === "/debug/paused") return Response.json({ at: pausedAt, armed: armed ?? null });
   if (path === "/debug/sql") return Response.json(db.query(body.query).all());
   if (path === "/debug/requests") return Response.json(requests);
@@ -42,9 +48,12 @@ export function debug(path: string, body: any): Response | undefined {
 }
 
 const requests: { client: string; method: string; path: string; status: number; at: number }[] = [];
+
 export function seen(client: string, method: string, path: string, status: number) {
   if (TESTING) requests.push({ client, method, path, status, at: performance.now() });
 }
 
 /** For the test with another program that edits a file while we write it: gives it that many milliseconds. */
-export const gap = () => { if (TESTING && process.env.AVPS_GAP) Bun.sleepSync(Number(process.env.AVPS_GAP)); };
+export const gap = () => {
+  if (TESTING && process.env.AVPS_GAP) Bun.sleepSync(Number(process.env.AVPS_GAP));
+};

@@ -14,11 +14,13 @@ export interface Listener {
 /** A deploy handles all its resources at the same time. On a slow line, more parts at once would only wait for each other. */
 let free = 4;
 const waiting: (() => void)[] = [];
+
 async function inTurn<T>(send: () => Promise<T>) {
   if (free) free--;
   else await new Promise<void>((ok) => waiting.push(ok));
-  try { return await send(); }
-  finally {
+  try {
+    return await send();
+  } finally {
     const next = waiting.shift();
     if (next) next();
     else free++;
@@ -26,7 +28,12 @@ async function inTurn<T>(send: () => Promise<T>) {
 }
 
 /** Builds and static sites use the same resumable upload. */
-export async function uploadSource(connection: Connection, ref: AppRef, parts: AsyncIterable<Uint8Array>, signal: AbortSignal) {
+export async function uploadSource(
+  connection: Connection,
+  ref: AppRef,
+  parts: AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+) {
   const where = `stack=${encodeURIComponent(ref.stack)}&stage=${encodeURIComponent(ref.stage)}`;
   const upload = crypto.randomUUID();
   const sha256 = createHash("sha256");
@@ -40,17 +47,35 @@ export async function uploadSource(connection: Connection, ref: AppRef, parts: A
 }
 
 /** Makes sure that the server has an image for this source. */
-export async function ensureBuilt(connection: Connection, ref: AppRef, source: DockerfileSource, hash: string, { note, warn }: Listener, signal: AbortSignal): Promise<void> {
+export async function ensureBuilt(
+  connection: Connection,
+  ref: AppRef,
+  source: DockerfileSource,
+  hash: string,
+  { note, warn }: Listener,
+  signal: AbortSignal,
+): Promise<void> {
   const where = `stack=${encodeURIComponent(ref.stack)}&stage=${encodeURIComponent(ref.stage)}`;
-  const post = (path: string, body: unknown) => connection.call<BuildView>("POST", `/builds/${path}?${where}`, body, { signal });
+  const post = (path: string, body: unknown) =>
+    connection.call<BuildView>("POST", `/builds/${path}?${where}`, body, { signal });
 
   const send = async () => {
     const listing = await listFiles(source);
-    if (listing.surprising.length) warn(`sending ${listing.surprising.length} files that git ignores, because .dockerignore does not leave them out: ${listing.surprising.slice(0, 5).join(", ")}${listing.surprising.length > 5 ? ", ..." : ""}`);
+    if (listing.surprising.length)
+      warn(
+        `sending ${listing.surprising.length} files that git ignores, because .dockerignore does not leave them out: ${listing.surprising.slice(0, 5).join(", ")}${listing.surprising.length > 5 ? ", ..." : ""}`,
+      );
     note(`sending ${listing.entries.length} files to the server`);
     const { upload, sha256, sent } = await uploadSource(connection, ref, packSource(source, listing, hash), signal);
     note(`sent ${sent}; building`);
-    const start: StartBuild = { source: hash, upload, sha256, dockerfile: (source.dockerfile ?? "Dockerfile").replace(/^(\.\/)+/, ""), target: source.target, args: source.args ?? {} };
+    const start: StartBuild = {
+      source: hash,
+      upload,
+      sha256,
+      dockerfile: (source.dockerfile ?? "Dockerfile").replace(/^(\.\/)+/, ""),
+      target: source.target,
+      args: source.args ?? {},
+    };
     return post("start", start);
   };
 
@@ -59,12 +84,18 @@ export async function ensureBuilt(connection: Connection, ref: AppRef, source: D
     if (build.state === "missing") {
       // The server forgets a build when it restarts. Then everything is sent again, but not for ever.
       if (tries >= 3) throw new Error("the server lost this build three times; see `journalctl -u avps-hostd` there");
-      try { build = await send(); } catch (e) {
+      try {
+        build = await send();
+      } catch (e) {
         if (e instanceof HostdRefused && e.status === 410) continue;
         throw e;
       }
     }
-    for (let last = ""; build.state === "waiting" || build.state === "building"; build = await post("wait", { source: hash }))
+    for (
+      let last = "";
+      build.state === "waiting" || build.state === "building";
+      build = await post("wait", { source: hash })
+    )
       if (build.step && build.step !== last) note((last = build.step));
     if (build.state === "ready") return;
     if (build.state === "failed") throw new Error(build.error ?? "the build failed");

@@ -17,7 +17,9 @@ function loadedVersions() {
     const [, dir, name] = /^(.*[\\/]node_modules[\\/](alchemy|effect))[\\/]/.exec(file) ?? [];
     if (!dir || seen.has(dir)) continue;
     seen.add(dir);
-    versions[name as "alchemy" | "effect"].add(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version ?? "unknown");
+    versions[name as "alchemy" | "effect"].add(
+      JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version ?? "unknown",
+    );
   }
   return versions;
 }
@@ -30,11 +32,13 @@ export function mismatch() {
     if (versions.size === 1 && versions.has(tested[name])) return [];
     return versions.size ? [...versions].map((v) => `${name}@${v}`) : [`no verifiable ${name} version`];
   });
-  if (found.length) return `alchemy-vps found ${found.join(", ")}. Use Bun with alchemy@${tested.alchemy} and effect@${tested.effect}.`;
+  if (found.length)
+    return `alchemy-vps found ${found.join(", ")}. Use Bun with alchemy@${tested.alchemy} and effect@${tested.effect}.`;
 }
 
 /** Alchemy prints the message of such an error as it is, without a stack. The same symbol as its UserFacingError. */
-export const forUser = (message: string) => Object.assign(new Error(message), { [Symbol.for("alchemy/UserFacingError")]: true });
+export const forUser = (message: string) =>
+  Object.assign(new Error(message), { [Symbol.for("alchemy/UserFacingError")]: true });
 
 /** Called when the stack constructs a host, before even the state store's version probe. */
 export function checkVersions(readOnly: boolean) {

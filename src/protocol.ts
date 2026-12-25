@@ -17,6 +17,7 @@ export interface LogLine {
   readonly timestamp: string;
   readonly message: string;
 }
+
 export type LogRecord = LogLine | { end: true } | { error: string };
 export const MAX_LOG_LINES = 10_000;
 
@@ -117,6 +118,7 @@ export interface SiteFile {
   readonly size: number;
   readonly hash: string;
 }
+
 export interface SiteSpec {
   readonly domain: string;
   readonly source: string;
@@ -132,6 +134,7 @@ export interface BuildView {
   /** Why it failed, with the last lines that Docker printed. */
   readonly error: string | null;
 }
+
 export interface StartBuild {
   /** The hash of everything that decides the image. */
   readonly source: string;
@@ -215,6 +218,7 @@ export interface TakeOverCommand {
   /** Folders of the old container that are not taken along. */
   readonly leave?: readonly string[];
 }
+
 export interface TakeOverView {
   readonly state: "preparing" | "waiting" | "moved" | "finishing";
   readonly file: string;
@@ -225,6 +229,7 @@ export interface TakeOverView {
   readonly container?: string;
   readonly volumes?: readonly string[];
 }
+
 export interface OldSite {
   readonly options?: Pick<AppSpec, "maxBody" | "compress" | "headers">;
   readonly file: string;

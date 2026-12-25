@@ -20,8 +20,14 @@ export function assertRoute({ domain, maxBody, compress, headers }: Options & Pi
       throw new Refused(400, "use distinct response header names with letters, digits and hyphens");
     seen.add(key);
     // Keep each value a single literal Caddyfile token. Even a quoted placeholder would expand.
-    if (value !== null && (typeof value !== "string" || !/^[\x20-\x7e]{1,4096}$/.test(value) || /["\\`{}$]/.test(value)))
-      throw new Refused(400, "use null or printable ASCII without double quotes, backslashes, backticks, braces or dollar signs in headers");
+    if (
+      value !== null &&
+      (typeof value !== "string" || !/^[\x20-\x7e]{1,4096}$/.test(value) || /["\\`{}$]/.test(value))
+    )
+      throw new Refused(
+        400,
+        "use null or printable ASCII without double quotes, backslashes, backticks, braces or dollar signs in headers",
+      );
   }
 }
 
@@ -35,28 +41,53 @@ export function proxy({ maxBody, compress, headers }: Options, port: number) {
 
 /** Only simple blocks. Imports, matchers and proxy options still get the warning at hand-over. */
 export function handoverOptions(block: string): Options | undefined {
-  const lines = block.split("\n").slice(1, -1).map((s) => s.trim()).filter((l) => l && !l.startsWith("#"));
+  const lines = block
+    .split("\n")
+    .slice(1, -1)
+    .map((s) => s.trim())
+    .filter((l) => l && !l.startsWith("#"));
   const headers: Record<string, string | null> = Object.create(null);
-  let maxBody: string | undefined, compress: boolean | undefined, reverse = 0;
+  let maxBody: string | undefined,
+    compress: boolean | undefined,
+    reverse = 0;
   let section = "";
   for (const raw of lines) {
     const line = raw.replace(/\s+#.*$/, "");
-    if (section && line === "}") { section = ""; continue; }
-    if (!section && /^(header|request_body)\s+\{$/.test(line)) { section = line.split(/\s/)[0]!; continue; }
-    if (!section && /^reverse_proxy\s+\S+$/.test(line)) { reverse++; continue; }
-    if (!section && /^encode(?:\s+(?:zstd|gzip)){0,2}$/.test(line)) { compress = true; continue; }
+    if (section && line === "}") {
+      section = "";
+      continue;
+    }
+    if (!section && /^(header|request_body)\s+\{$/.test(line)) {
+      section = line.split(/\s/)[0]!;
+      continue;
+    }
+    if (!section && /^reverse_proxy\s+\S+$/.test(line)) {
+      reverse++;
+      continue;
+    }
+    if (!section && /^encode(?:\s+(?:zstd|gzip)){0,2}$/.test(line)) {
+      compress = true;
+      continue;
+    }
     if (section === "header" && line === "defer") continue;
     const limit = section === "request_body" && /^max_size\s+(\S+)$/.exec(line);
-    if (limit) { maxBody = limit[1]; continue; }
+    if (limit) {
+      maxBody = limit[1];
+      continue;
+    }
     const field = section === "header" ? raw : !section && raw.match(/^header\s+(.+)$/)?.[1];
     if (!field) return;
     const match = /^([->]?)([a-zA-Z][\w-]*)(?:\s+(?:"([^"]*)"|`([^`]*)`|(\S+)))?(?:\s+#.*)?$/.exec(field);
     if (!match) {
-      if (/[{}]/.test(field)) throw new Refused(409, "Unsupported header. Replace JSON or placeholders with literal text in the Caddyfile before take-over.");
+      if (/[{}]/.test(field))
+        throw new Refused(
+          409,
+          "Unsupported header. Replace JSON or placeholders with literal text in the Caddyfile before take-over.",
+        );
       return;
     }
     const [, prefix, name, quoted, literal, bare] = match;
-    headers[name!] = prefix === "-" ? null : quoted ?? literal ?? bare ?? "";
+    headers[name!] = prefix === "-" ? null : (quoted ?? literal ?? bare ?? "");
   }
   if (reverse !== 1 || section) return;
   if (maxBody && !size.test(maxBody)) {
@@ -64,9 +95,13 @@ export function handoverOptions(block: string): Options | undefined {
     if (n && Number.isSafeInteger(n)) maxBody = `${n}B`;
   }
   const options = { maxBody, compress, ...(Object.keys(headers).length && { headers }) };
-  try { assertRoute({ ...options, domain: "site" }); }
-  catch (e) {
-    throw new Refused(409, `Unsupported handwritten site. Simplify the Caddyfile before take-over or keep this site outside hostd. ${(e as Error).message}`);
+  try {
+    assertRoute({ ...options, domain: "site" });
+  } catch (e) {
+    throw new Refused(
+      409,
+      `Unsupported handwritten site. Simplify the Caddyfile before take-over or keep this site outside hostd. ${(e as Error).message}`,
+    );
   }
   return options;
 }
@@ -81,9 +116,14 @@ const bytes = (s: string) => {
 export function checkRoute(block: string, app: Options) {
   const needed = handoverOptions(block);
   if (!needed) return;
-  const missing = (key: string) => { throw new Refused(409, `The handwritten site uses ${key}. Set the equivalent ${key} on the app before moving it.`); };
+
+  const missing = (key: string) => {
+    throw new Refused(409, `The handwritten site uses ${key}. Set the equivalent ${key} on the app before moving it.`);
+  };
+
   if (needed.maxBody && (!app.maxBody || bytes(needed.maxBody) !== bytes(app.maxBody))) missing("maxBody");
   if (needed.compress && !app.compress) missing("compress");
   for (const [name, value] of Object.entries(needed.headers ?? {}))
-    if (!Object.entries(app.headers ?? {}).some(([k, v]) => k.toLowerCase() === name.toLowerCase() && v === value)) missing("headers");
+    if (!Object.entries(app.headers ?? {}).some(([k, v]) => k.toLowerCase() === name.toLowerCase() && v === value))
+      missing("headers");
 }

@@ -13,20 +13,27 @@ import { Refused } from "./util.ts";
 function options(query: URLSearchParams) {
   const keys = new Set(["stack", "stage", "app", "lines", "since", "release", "run", "follow"]);
   for (const key of query.keys()) if (!keys.delete(key)) throw new Refused(400, "Unknown or repeated log option.");
+
   const name = (key: string) => {
     const s = query.get(key);
-    if (!s || s.length > 200 || /[\p{Cc}\p{Cf}]/u.test(s)) throw new Refused(400, "Supply the stack, stage and app names.");
+    if (!s || s.length > 200 || /[\p{Cc}\p{Cf}]/u.test(s))
+      throw new Refused(400, "Supply the stack, stage and app names.");
     return s;
   };
+
   const number = (key: string, min: number, max: number) => {
     const n = query.get(key)!;
-    if (!/^(0|[1-9]\d*)$/.test(n) || Number(n) < min || Number(n) > max) throw new Refused(400, `${key} must be an integer from ${min} to ${max}.`);
+    if (!/^(0|[1-9]\d*)$/.test(n) || Number(n) < min || Number(n) > max)
+      throw new Refused(400, `${key} must be an integer from ${min} to ${max}.`);
     return Number(n);
   };
-  if (query.has("follow") && query.get("follow") !== "true") throw new Refused(400, "Use follow=true to watch the log.");
+
+  if (query.has("follow") && query.get("follow") !== "true")
+    throw new Refused(400, "Use follow=true to watch the log.");
   const ref = { stack: name("stack"), stage: name("stage"), app: name("app") };
   return {
-    ref, app: idOf(ref),
+    ref,
+    app: idOf(ref),
     run: query.has("run") ? number("run", 1, Number.MAX_SAFE_INTEGER) : undefined,
     lines: query.has("lines") ? number("lines", 0, MAX_LOG_LINES) : 200,
     since: query.has("since") ? number("since", 0, 8.64e15) : 0,
@@ -34,6 +41,7 @@ function options(query: URLSearchParams) {
     follow: query.has("follow"),
   };
 }
+
 type Options = ReturnType<typeof options>;
 
 async function* watch(op: Op, opts: Options, signal: AbortSignal) {
@@ -45,15 +53,21 @@ async function* watch(op: Op, opts: Options, signal: AbortSignal) {
     const changed = new AbortController();
     // Docker ends the log when a container stops. A reader that is behind gets some time for the rest.
     let replaced = 0;
-    const check = opts.follow && setInterval(() => {
-      const row = db.query("SELECT current FROM apps WHERE app=?").get(op.app) as { current: number } | null;
-      if (row?.current !== op.id && (replaced += 1) > 20) changed.abort();
-    }, 500);
+    const check =
+      opts.follow &&
+      setInterval(() => {
+        const row = db.query("SELECT current FROM apps WHERE app=?").get(op.app) as { current: number } | null;
+        if (row?.current !== op.id && (replaced += 1) > 20) changed.abort();
+      }, 500);
     const started = Date.now();
     const skip = last;
     try {
       const read = containerLogs(containerOf(op), {
-        ...sourceOf(op), lines, since, follow: opts.follow, signal: AbortSignal.any([signal, changed.signal]),
+        ...sourceOf(op),
+        lines,
+        since,
+        follow: opts.follow,
+        signal: AbortSignal.any([signal, changed.signal]),
       });
       for await (const line of read) {
         if (line.timestamp <= skip) continue;
@@ -92,7 +106,10 @@ async function* saved(text: string, { lines, since }: Options) {
 }
 
 async function* watchJob(first: Run | null, opts: Options, signal: AbortSignal) {
-  let r = first, last = "", lines = opts.lines, after = 0;
+  let r = first,
+    last = "",
+    lines = opts.lines,
+    after = 0;
   while (!signal.aborted) {
     if (!r) {
       if (!opts.follow || opts.run || !job(opts.app)) return;
@@ -113,7 +130,13 @@ async function* watchJob(first: Run | null, opts: Options, signal: AbortSignal) 
       const op = operation(r);
       try {
         const skip = last;
-        for await (const line of containerLogs(containerOf(op), { ...sourceOf(op), lines, since: opts.since, follow: opts.follow, signal })) {
+        for await (const line of containerLogs(containerOf(op), {
+          ...sourceOf(op),
+          lines,
+          since: opts.since,
+          follow: opts.follow,
+          signal,
+        })) {
           if (line.timestamp <= skip) continue;
           last = line.timestamp;
           yield line;
@@ -128,11 +151,13 @@ async function* watchJob(first: Run | null, opts: Options, signal: AbortSignal) 
     const previous = r;
     r = runOf(opts.app, r.id);
     if (!r) return;
-    if (!opts.follow && previous.phase === r.phase && !r.lines) throw new Refused(409, "The log is not ready yet. Try again.");
+    if (!opts.follow && previous.phase === r.phase && !r.lines)
+      throw new Refused(409, "The log is not ready yet. Try again.");
   }
 }
 
 let followers = 0;
+
 export const logs: Handler = ({ method, path, query, request, project }) => {
   if (method !== "GET" || path !== "/logs") throw new Refused(404, "Use GET /logs.");
   const opts = options(query);
@@ -147,15 +172,19 @@ export const logs: Handler = ({ method, path, query, request, project }) => {
     run = opts.run ? runOf(opts.app, opts.run) : latest(opts.app);
     if (!isJob || (opts.run && !run)) throw new Refused(404, "No such run of this job is kept.");
   } else if (opts.release && opts.release !== live?.id) {
-    archive = db.query("SELECT lines FROM failed_logs WHERE app=? AND op=?").get(opts.app, opts.release) as { lines: string } | null;
+    archive = db.query("SELECT lines FROM failed_logs WHERE app=? AND op=?").get(opts.app, opts.release) as {
+      lines: string;
+    } | null;
     if (!archive) throw new Refused(404, "No log is kept for that release of this app.");
   } else if (!live) throw new Refused(404, "This app has no live release. Use --release N for a failed release.");
 
   const follow = !archive && opts.follow;
-  if (follow && followers >= 8) throw new Refused(429, "Eight clients are already following logs. Close one and try again.");
+  if (follow && followers >= 8)
+    throw new Refused(429, "Eight clients are already following logs. Close one and try again.");
   if (follow) followers++;
   const stop = new AbortController();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+
   const close = () => {
     if (stop.signal.aborted) return;
     if (follow) followers--;
@@ -163,19 +192,30 @@ export const logs: Handler = ({ method, path, query, request, project }) => {
     stop.abort();
     request.signal.removeEventListener("abort", close);
   };
+
   request.signal.addEventListener("abort", close, { once: true });
   if (request.signal.aborted) close();
-  const records = isJob ? watchJob(run, opts, stop.signal) : archive ? saved(archive.lines, opts) : watch(live!, opts, stop.signal);
+  const records = isJob
+    ? watchJob(run, opts, stop.signal)
+    : archive
+      ? saved(archive.lines, opts)
+      : watch(live!, opts, stop.signal);
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       // Both ends can time out a quiet socket. Empty records keep it open without queuing for a slow reader.
       controller.enqueue(Buffer.from("\n"));
-      if (follow && !stop.signal.aborted) heartbeat = setInterval(() => {
-        if (controller.desiredSize! > 0) controller.enqueue(Buffer.from("\n"));
-      }, 4000);
+      if (follow && !stop.signal.aborted)
+        heartbeat = setInterval(() => {
+          if (controller.desiredSize! > 0) controller.enqueue(Buffer.from("\n"));
+        }, 4000);
     },
+
     // The read that is still waiting ends with an error now. Nobody else would catch it, and hostd would stop.
-    cancel() { close(); void records.return().catch(() => {}); },
+    cancel() {
+      close();
+      void records.return().catch(() => {});
+    },
+
     async pull(controller) {
       let record: LogRecord;
       try {

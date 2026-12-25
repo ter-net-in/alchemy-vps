@@ -21,21 +21,44 @@ export class BadSource extends Error {}
 
 /** Only what our client sends: files and links, each name once, and nothing through a link. */
 export function plainSource(source: Readable, dockerfile: string) {
-  const from = extract(), to = pack(), tar = new PassThrough();
-  const names = new Set<string>(), links = new Set<string>();
-  const parents = (name: string) => name.split("/").map((_, i, all) => all.slice(0, i).join("/")).slice(1);
-  const bad = (what: string) => { throw new BadSource(`its source is not usable: ${what}`); };
+  const from = extract(),
+    to = pack(),
+    tar = new PassThrough();
+  const names = new Set<string>(),
+    links = new Set<string>();
+
+  const parents = (name: string) =>
+    name
+      .split("/")
+      .map((_, i, all) => all.slice(0, i).join("/"))
+      .slice(1);
+
+  const bad = (what: string) => {
+    throw new BadSource(`its source is not usable: ${what}`);
+  };
+
   const result = {
     tar,
     /** Docker must not take a part of the source for all of it. */
     complete: false,
-    close: () => { for (const s of [source, from, to, tar]) (s as Readable).destroy(); },
+
+    close: () => {
+      for (const s of [source, from, to, tar]) (s as Readable).destroy();
+    },
   };
+
   const write = async () => {
     for await (const entry of from) {
       const { name, type, linkname, mode, mtime, size } = entry.header;
       if (type !== "file" && type !== "symlink") bad("it has something other than files and links");
-      if (!name || name.includes("\0") || /^\/|\/$/.test(name) || name !== posix.normalize(name) || name.split("/").includes("..")) bad("a path is not written plainly");
+      if (
+        !name ||
+        name.includes("\0") ||
+        /^\/|\/$/.test(name) ||
+        name !== posix.normalize(name) ||
+        name.split("/").includes("..")
+      )
+        bad("a path is not written plainly");
       if (names.has(name) || parents(name).some((p) => links.has(p))) bad("a file is there twice, or inside a link");
       names.add(name);
       if (type === "symlink") {
@@ -45,7 +68,10 @@ export function plainSource(source: Readable, dockerfile: string) {
         (to.entry({ name, type, linkname, mode, mtime }) as unknown as Writable).end();
       } else if (name === dockerfile) {
         if (size! > MAX_DOCKERFILE) bad("the Dockerfile is too large");
-        to.entry({ name, mode, mtime }, plainDockerfile(Buffer.concat(await Array.fromAsync(entry as AsyncIterable<Buffer>)).toString()));
+        to.entry(
+          { name, mode, mtime },
+          plainDockerfile(Buffer.concat(await Array.fromAsync(entry as AsyncIterable<Buffer>)).toString()),
+        );
       } else await pipeline(entry, to.entry({ name, mode, mtime, size }));
     }
     // Docker would look behind a link to its folder, or take `dockerfile` instead.
@@ -53,8 +79,26 @@ export function plainSource(source: Readable, dockerfile: string) {
     result.complete = true;
     to.finalize();
   };
+
   // Compressed again: Docker looks at the first bytes, and takes a plain archive that begins with a long name for a Dockerfile.
   /** Ends early only with a reason: Docker can also stop reading by itself, and then says why. */
-  const done = Promise.all([pipeline(source, createGunzip(), from), pipeline(to, createGzip({ level: 1 }), tar), write()]).then(() => {}, (e: Error) => { result.close(); throw e; });
-  return { ...result, done, get complete() { return result.complete; } };
+  const done = Promise.all([
+    pipeline(source, createGunzip(), from),
+    pipeline(to, createGzip({ level: 1 }), tar),
+    write(),
+  ]).then(
+    () => {},
+    (e: Error) => {
+      result.close();
+      throw e;
+    },
+  );
+  return {
+    ...result,
+    done,
+
+    get complete() {
+      return result.complete;
+    },
+  };
 }

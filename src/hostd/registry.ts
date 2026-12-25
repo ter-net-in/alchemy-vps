@@ -14,9 +14,14 @@ export function registryAuth(prefix: string, path: string) {
     const sep = decoded.indexOf(":");
     if (sep < 1 || sep === decoded.length - 1 || /[\p{C}]/u.test(decoded)) throw new Error();
     // Docker uses padded URL-safe base64. Buffer's base64url format omits the padding.
-    const username = decoded.slice(0, sep), password = decoded.slice(sep + 1);
+    const username = decoded.slice(0, sep),
+      password = decoded.slice(sep + 1);
     const header = Buffer.from(JSON.stringify({ serveraddress, username, password }))
-      .toString("base64").replaceAll("+", "-").replaceAll("/", "_");
+      .toString("base64")
+      .replaceAll("+", "-")
+      .replaceAll("/", "_");
     return { header, secrets: [auth, bytes.toString("base64"), decoded, username, password, header] };
-  } catch { throw new Refused(403, "Check the granted Docker config.json. It needs an auth entry for this registry."); }
+  } catch {
+    throw new Refused(403, "Check the granted Docker config.json. It needs an auth entry for this registry.");
+  }
 }

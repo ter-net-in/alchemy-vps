@@ -41,54 +41,90 @@ try {
     options: {
       blank: { type: "boolean" },
       "dry-run": { type: "boolean" },
-      port: { type: "string", short: "p" }, identity: { type: "string", short: "i" }, "known-hosts": { type: "string" },
-      yes: { type: "boolean", short: "y", default: false }, help: { type: "boolean", short: "h" },
-      stack: { type: "string" }, stage: { type: "string" }, to: { type: "string" },
-      follow: { type: "boolean" }, since: { type: "string" }, lines: { type: "string" }, release: { type: "string" }, run: { type: "string" },
-      leave: { type: "string", multiple: true }, undo: { type: "boolean" }, "old-data": { type: "boolean" }, finish: { type: "boolean" }, "host-caddy": { type: "boolean", default: false },
+      port: { type: "string", short: "p" },
+      identity: { type: "string", short: "i" },
+      "known-hosts": { type: "string" },
+      yes: { type: "boolean", short: "y", default: false },
+      help: { type: "boolean", short: "h" },
+      stack: { type: "string" },
+      stage: { type: "string" },
+      to: { type: "string" },
+      follow: { type: "boolean" },
+      since: { type: "string" },
+      lines: { type: "string" },
+      release: { type: "string" },
+      run: { type: "string" },
+      leave: { type: "string", multiple: true },
+      undo: { type: "boolean" },
+      "old-data": { type: "boolean" },
+      finish: { type: "boolean" },
+      "host-caddy": { type: "boolean", default: false },
     },
   });
   const action = ["ci", "db", "grants"].includes(positionals[0]!) ? positionals.splice(1, 1)[0] : undefined;
   const [command, destination, app] = positionals;
-  if (o.help || !command) { console.log(HELP); process.exit(0); }
-  if (!["init", "status", "stacks", "logs", "run", "rollback", "take-over", "ci", "db", "grants"].includes(command)) throw new Stop(`There is no command "${command}".\n\n${HELP}`);
-  if (o["dry-run"] && !(command === "grants" && action === "set")) throw new Stop("--dry-run only goes with grants set.");
-  if (command === "db" && action !== "list" && action !== "delete") throw new Stop("Use alchemy-vps db list or db delete.");
-  if (command === "ci" && !["add", "list", "remove"].includes(action ?? "")) throw new Stop("Use: alchemy-vps ci add, ci list or ci remove.");
-  if (!destination) throw new Stop(`Which server? For example: alchemy-vps ${command}${action ? ` ${action}` : ""} deploy@example.com`);
-  const target = { destination, port: o.port ? Number(o.port) : undefined, identityFile: o.identity, knownHostsFile: o["known-hosts"] };
+  if (o.help || !command) {
+    console.log(HELP);
+    process.exit(0);
+  }
+  if (!["init", "status", "stacks", "logs", "run", "rollback", "take-over", "ci", "db", "grants"].includes(command))
+    throw new Stop(`There is no command "${command}".\n\n${HELP}`);
+  if (o["dry-run"] && !(command === "grants" && action === "set"))
+    throw new Stop("--dry-run only goes with grants set.");
+  if (command === "db" && action !== "list" && action !== "delete")
+    throw new Stop("Use alchemy-vps db list or db delete.");
+  if (command === "ci" && !["add", "list", "remove"].includes(action ?? ""))
+    throw new Stop("Use: alchemy-vps ci add, ci list or ci remove.");
+  if (!destination)
+    throw new Stop(`Which server? For example: alchemy-vps ${command}${action ? ` ${action}` : ""} deploy@example.com`);
+  const target = {
+    destination,
+    port: o.port ? Number(o.port) : undefined,
+    identityFile: o.identity,
+    knownHostsFile: o["known-hosts"],
+  };
   if (o.blank && command !== "init") throw new Stop("--blank only goes with init.");
   if (command === "init") await init(target, { blank: o.blank, yes: o.yes, hostCaddy: o["host-caddy"] });
   else if (command === "grants") {
-    if (!(action === "show" && positionals.length === 2 || action === "set" && app && positionals.length === 3))
+    if (!((action === "show" && positionals.length === 2) || (action === "set" && app && positionals.length === 3)))
       throw new Stop("Use grants show <server> or grants set <server> <grants.json>.");
     await grants(target, app, !!o["dry-run"], o.yes);
-  }
-  else if (command === "status") await status(target);
+  } else if (command === "status") await status(target);
   else if (command === "stacks") await stacks(target, o);
   else if (command === "run") {
-    if (!o.stack || !o.stage || !app || positionals.length !== 3) throw new Stop("run needs --stack, --stage and the name of one job.");
+    if (!o.stack || !o.stage || !app || positionals.length !== 3)
+      throw new Stop("run needs --stack, --stage and the name of one job.");
     process.exit(await run(target, { stack: o.stack, stage: o.stage, app }));
-  }
-  else if (command === "logs") {
-    if (!o.stack || !o.stage || !app || positionals.length !== 3) throw new Stop("logs needs --stack, --stage and the name of one app or job.");
+  } else if (command === "logs") {
+    if (!o.stack || !o.stage || !app || positionals.length !== 3)
+      throw new Stop("logs needs --stack, --stage and the name of one app or job.");
     await logs(target, { stack: o.stack, stage: o.stage, app }, o);
-  }
-  else if (command === "db") {
+  } else if (command === "db") {
     if (action === "list") await db.list(target);
     else {
-      if (!o.stack || !o.stage || !app || positionals.length !== 3) throw new Stop("db delete needs --stack, --stage and the database name.");
+      if (!o.stack || !o.stage || !app || positionals.length !== 3)
+        throw new Stop("db delete needs --stack, --stage and the database name.");
       await db.erase(target, { stack: o.stack, stage: o.stage, name: app });
     }
-  }
-  else if (command === "take-over") {
+  } else if (command === "take-over") {
     if (!app) throw new Stop("Which site? For example: alchemy-vps take-over deploy@example.com shop.example.com");
     if (o.undo && o.finish) throw new Stop("Use --undo or --finish, not both.");
     if (o["old-data"] && !o.undo) throw new Stop("--old-data only goes with --undo.");
-    await takeOver(target, app.toLowerCase(), { leave: o.leave ?? [], action: o.undo ? "undo" : o.finish ? "finish" : "start", oldData: !!o["old-data"], yes: o.yes });
-  } else if (command === "ci") await (action === "list" ? ci.list(target) : action === "add" ? ci.add(target, app, o.yes) : ci.remove(target, app, o.yes));
+    await takeOver(target, app.toLowerCase(), {
+      leave: o.leave ?? [],
+      action: o.undo ? "undo" : o.finish ? "finish" : "start",
+      oldData: !!o["old-data"],
+      yes: o.yes,
+    });
+  } else if (command === "ci")
+    await (action === "list"
+      ? ci.list(target)
+      : action === "add"
+        ? ci.add(target, app, o.yes)
+        : ci.remove(target, app, o.yes));
   else {
-    if (!o.stack || !o.stage || !app) throw new Stop("rollback needs --stack, --stage and the name of the app, job or static site.");
+    if (!o.stack || !o.stage || !app)
+      throw new Stop("rollback needs --stack, --stage and the name of the app, job or static site.");
     if (o.to !== undefined && !/^\d+$/.test(o.to)) throw new Stop("--to needs the number of a release.");
     await rollback(target, { stack: o.stack, stage: o.stage, app }, o.to ? Number(o.to) : undefined, o.yes);
   }

@@ -16,8 +16,12 @@ function passes(cwd: string, args: string[], env = {}) {
   if (r.error) throw r.error;
   return r.status === 0;
 }
+
 function run(cwd: string, args: string[]) {
-  if (!passes(cwd, args)) throw new Error("This machine could not complete the checks, also without the new version. No issue or pull request will be opened. Run it again.");
+  if (!passes(cwd, args))
+    throw new Error(
+      "This machine could not complete the checks, also without the new version. No issue or pull request will be opened. Run it again.",
+    );
 }
 
 /**
@@ -40,20 +44,33 @@ export function check(candidate: string, p: Proposal): Outcome {
   mkdirSync(join(candidate, "test/work"), { recursive: true });
   for (const file of ["key", "known_hosts"]) copyFileSync("test/work/" + file, join(candidate, "test/work", file));
   const upgrade = ["bun", "test/upgrade.ts"];
-  if (breaks(() => passes(".", upgrade, { UPGRADE_TO: candidate }), () => run(".", upgrade))) return "upgrade";
+  if (
+    breaks(
+      () => passes(".", upgrade, { UPGRADE_TO: candidate }),
+      () => run(".", upgrade),
+    )
+  )
+    return "upgrade";
   // Skip reboot, changing the runner clock, and filling its disk.
   for (const [name, ...tests] of [
     ["alchemy", "1", "2", "3", "4", "6", "7", "8", "10", "11", "12"],
     ["source", "1", "2", "3", "3b", "4", "7", "8", "9"],
   ] as const) {
     const suite = ["bun", `test/${name}.ts`, ...tests];
-    if (breaks(() => passes(candidate, suite), () => run(".", suite))) return name;
+    if (
+      breaks(
+        () => passes(candidate, suite),
+        () => run(".", suite),
+      )
+    )
+      return name;
   }
   return "pass";
 }
 
 if (import.meta.main) {
-  if (process.env.GITHUB_ACTIONS !== "true" || process.env.VM_IP !== "127.0.0.1") throw new Error("Run only on a disposable GitHub runner");
+  if (process.env.GITHUB_ACTIONS !== "true" || process.env.VM_IP !== "127.0.0.1")
+    throw new Error("Run only on a disposable GitHub runner");
   const temp = process.env.RUNNER_TEMP!;
   const proposed = proposal(join(temp, "proposed"), process.env.PROPOSAL_DIGEST!);
   const result = check(resolve("../candidate"), proposed);

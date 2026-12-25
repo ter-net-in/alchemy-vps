@@ -5,24 +5,49 @@ import { previous } from "./engines/versions.ts";
 import { ROOT } from "./config.ts";
 
 export type Phase =
-  | "accepted" | "created" | "maintenance" | "old-stopped" | "snapshotted" | "starting" // before the commit
-  | "undoing" | "failed"
-  | "committed" | "succeeded"
-  | "deleting" | "deleted";
+  | "accepted"
+  | "created"
+  | "maintenance"
+  | "old-stopped"
+  | "snapshotted"
+  | "starting" // before the commit
+  | "undoing"
+  | "failed"
+  | "committed"
+  | "succeeded"
+  | "deleting"
+  | "deleted";
 
 export interface Op {
-  id: number; kind: OpView["kind"]; key: string; digest: string;
-  stack: string; stage: string; name: string; app: string;
-  spec: string; secrets: string | null; rollback_of: number | null; previous: number | null;
-  phase: Phase; port: number; old_touched: number; snapshot: string | null; restored: number;
-  error: string | null; client: string; at: string;
+  id: number;
+  kind: OpView["kind"];
+  key: string;
+  digest: string;
+  stack: string;
+  stage: string;
+  name: string;
+  app: string;
+  spec: string;
+  secrets: string | null;
+  rollback_of: number | null;
+  previous: number | null;
+  phase: Phase;
+  port: number;
+  old_touched: number;
+  snapshot: string | null;
+  restored: number;
+  error: string | null;
+  client: string;
+  at: string;
   oom_killed: number;
   /** While a release gets its name on shared networks: the addresses it had, as JSON. */
   addresses: string | null;
   /** Only on the copy used for a particular job container. */
   run?: number;
 }
+
 export const SETTLED = "('failed','succeeded','deleted')";
+
 export const isSettled = (op: Op) => op.phase === "failed" || op.phase === "succeeded" || op.phase === "deleted";
 
 export const db = new Database(`${ROOT}/hostd.sqlite`, { create: true, strict: true });
@@ -63,6 +88,7 @@ const migrations = [
     state TEXT NOT NULL, app TEXT, old TEXT);
   `,
 ];
+
 /**
  * Changes to the database, by name. Each runs once, in this order, so parts that are built side by side do not fight over
  * a number. Never edit one that was released: add another.
@@ -95,14 +121,21 @@ const changes: Record<string, string> = {
     CREATE UNIQUE INDEX changing_database ON database_changes(id) WHERE done=0;
   `,
   // `opened` is what last had the files open, as JSON. A change of version is only wanted until the new server gets them.
-  "database-versions": Object.values(previous).map(({ number, version, image }) => `
+  "database-versions":
+    Object.values(previous)
+      .map(
+        ({ number, version, image }) => `
     UPDATE databases SET spec=json_set(spec,'$.version','${version}')
     WHERE image='${image}' AND json_extract(spec,'$.version')=${number};
-  `).join("") + `
+  `,
+      )
+      .join("") +
+    `
     ALTER TABLE databases ADD COLUMN opened TEXT;
     UPDATE databases SET opened=json_object('spec',spec,'image',image) WHERE volume_ready=1 AND image IS NOT NULL;
   `,
-  "app-memory": "ALTER TABLE ops ADD COLUMN oom_killed INTEGER NOT NULL DEFAULT 0; ALTER TABLE ops ADD COLUMN addresses TEXT;",
+  "app-memory":
+    "ALTER TABLE ops ADD COLUMN oom_killed INTEGER NOT NULL DEFAULT 0; ALTER TABLE ops ADD COLUMN addresses TEXT;",
   jobs: `
     ALTER TABLE volumes ADD COLUMN copied INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE jobs(app TEXT PRIMARY KEY, current INTEGER REFERENCES ops(id), next INTEGER, planned INTEGER, stop_at INTEGER, stop_boot TEXT);
@@ -120,35 +153,60 @@ const changes: Record<string, string> = {
     CREATE INDEX pending_runs ON job_runs(id) WHERE phase!='done';
   `,
 };
+
 const { user_version } = db.query("PRAGMA user_version").get() as { user_version: number };
 if (user_version > migrations.length) throw new Error("this database was written by a newer hostd");
+
 if (user_version > 0 && user_version < migrations.length) {
   rmSync(`${ROOT}/before-v${migrations.length}.sqlite`, { force: true });
   db.query("VACUUM INTO ?").run(`${ROOT}/before-v${migrations.length}.sqlite`);
 }
+
 for (let v = user_version; v < migrations.length; v++)
-  db.transaction(() => { db.exec(migrations[v]!); db.exec(`PRAGMA user_version=${v + 1}`); }).immediate();
+  db.transaction(() => {
+    db.exec(migrations[v]!);
+    db.exec(`PRAGMA user_version=${v + 1}`);
+  }).immediate();
+
 db.exec("CREATE TABLE IF NOT EXISTS changes(name TEXT PRIMARY KEY, at TEXT NOT NULL)");
 const made = new Set((db.query("SELECT name FROM changes").all() as { name: string }[]).map((c) => c.name));
-for (const name of made) if (!(name in changes)) throw new Error(`this database was written by a newer hostd (${name})`);
+
+for (const name of made)
+  if (!(name in changes)) throw new Error(`this database was written by a newer hostd (${name})`);
+
 const missing = Object.keys(changes).filter((name) => !made.has(name));
+
 if (missing.length && user_version > 0) {
   const copy = `${ROOT}/before-${missing[0]}.sqlite`;
   rmSync(copy, { force: true });
   db.query("VACUUM INTO ?").run(copy);
 }
+
 for (const name of missing)
-  db.transaction(() => { db.exec(changes[name]!); db.query("INSERT INTO changes VALUES (?,?)").run(name, new Date().toISOString()); }).immediate();
+  db.transaction(() => {
+    db.exec(changes[name]!);
+    db.query("INSERT INTO changes VALUES (?,?)").run(name, new Date().toISOString());
+  }).immediate();
 
 const requestKey = (db.query("SELECT value FROM meta WHERE name='request-key'").get() as { value: string }).value;
+
 /** Recognises a repeated request. Keyed, because the request can hold secrets. */
-export const digest = (request: unknown) => new Bun.CryptoHasher("sha256", requestKey).update(JSON.stringify(request)).digest("hex");
+export const digest = (request: unknown) =>
+  new Bun.CryptoHasher("sha256", requestKey).update(JSON.stringify(request)).digest("hex");
 
 export const getOp = (id: number) => db.query("SELECT * FROM ops WHERE id=?").get(id) as Op;
-export const activeOp = (app: string) => db.query(`SELECT * FROM ops WHERE app=? AND phase NOT IN ${SETTLED}`).get(app) as Op | null;
+
+export const activeOp = (app: string) =>
+  db.query(`SELECT * FROM ops WHERE app=? AND phase NOT IN ${SETTLED}`).get(app) as Op | null;
+
 export const currentOf = (app: string) =>
   db.query("SELECT ops.* FROM apps JOIN ops ON ops.id=apps.current WHERE apps.app=?").get(app) as Op | null;
+
 export const setPhase = (op: Op, phase: Phase, extra: Partial<Op> = {}) => {
   const values = { phase, ...extra } as Record<string, string | number | null>;
-  db.query(`UPDATE ops SET ${Object.keys(values).map((k) => `${k}=?`).join(",")} WHERE id=?`).run(...Object.values(values), op.id);
+  db.query(
+    `UPDATE ops SET ${Object.keys(values)
+      .map((k) => `${k}=?`)
+      .join(",")} WHERE id=?`,
+  ).run(...Object.values(values), op.id);
 };

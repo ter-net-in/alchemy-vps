@@ -6,14 +6,28 @@ const branch = "automation/alchemy-v2";
 const marker = "<!-- alchemy-vps weekly check -->";
 const end = "<!-- end of the weekly check -->";
 const bot = "github-actions[bot]";
-interface Run { repo: string; base: string; sha: string; link: string }
+
+interface Run {
+  repo: string;
+  base: string;
+  sha: string;
+  link: string;
+}
+
 type GitHub = (path: string, method?: "GET" | "POST" | "PATCH", body?: object) => Promise<any>;
 
 function github(repo: string, token: string): GitHub {
   return async (path, method = "GET", body) => {
     const response = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
-      method, redirect: "error", body: body && JSON.stringify(body),
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "X-GitHub-Api-Version": "2026-03-10" },
+      method,
+      redirect: "error",
+      body: body && JSON.stringify(body),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2026-03-10",
+      },
     });
     if (response.status === 404 && path === "git/ref/heads/" + branch) return;
     if (!response.ok) throw new Error(`GitHub returned ${response.status} for ${method} ${path}`);
@@ -23,7 +37,9 @@ function github(repo: string, token: string): GitHub {
 
 /** GitHub's website saves edits with Windows line endings. */
 const text = (item: any): string => (item?.body ?? "").replaceAll("\r\n", "\n");
+
 const ours = (summary: string, link: string) => `${marker}\n\n${summary}\n\n${link}\n${end}`;
+
 /** Replaces our part. What the owner wrote around it stays. */
 function rewrite(item: any, block: string) {
   const old = text(item);
@@ -47,7 +63,8 @@ async function findIssue(api: GitHub, summary: string) {
 
 export async function report(api: GitHub, run: Run, p: Proposal, result: Outcome, root = ".") {
   const head = await api("git/ref/heads/" + run.base);
-  if (head.object.sha !== run.sha) throw new Error("The base branch changed during the checks, so nothing was opened. Run it again.");
+  if (head.object.sha !== run.sha)
+    throw new Error("The base branch changed during the checks, so nothing was opened. Run it again.");
   const versions = `alchemy@${p.alchemy} and effect@${p.effect}`;
   const link = `[Check log](${run.link})`;
 
@@ -65,11 +82,12 @@ export async function report(api: GitHub, run: Run, p: Proposal, result: Outcome
   const title = "Test and use " + versions;
   const all: any[] = await api(`pulls?state=all&per_page=100&head=${encodeURIComponent(owner + ":" + branch)}`);
   const pr = all.find((p) => p.state === "open");
-  if (!pr && all.some((p) => !p.merged_at && p.title === title)) return console.log("The owner closed the pull request for these versions.");
+  if (!pr && all.some((p) => !p.merged_at && p.title === title))
+    return console.log("The owner closed the pull request for these versions.");
   if (pr && (pr.user.login !== bot || pr.base.ref !== run.base || pr.head.repo.full_name !== run.repo))
     throw new Error("Someone else is using the update branch");
   const previous = (await api("git/ref/heads/" + branch))?.object.sha;
-  const old = previous && await api("git/commits/" + previous);
+  const old = previous && (await api("git/commits/" + previous));
   if (old && !old.message.endsWith(marker)) throw new Error("The update branch has manual changes");
 
   const summary = `${versions} passed type checking, the guard, an upgrade, CLI deploys and builds on a disposable runner. Review the dependency and lockfile changes before merging. The other tests, such as releases, databases and static sites, do not start by themselves: push this branch to \`x86-64\` to run them.`;
@@ -101,6 +119,11 @@ if (import.meta.main) {
   const result = outcome(artifact(join(temp, "tested"), 16));
   const repo = env.GITHUB_REPOSITORY!;
   const link = `https://github.com/${repo}/actions/runs/${env.GITHUB_RUN_ID}`;
-  await report(github(repo, env.GITHUB_TOKEN!), { repo, base: env.GITHUB_REF_NAME!, sha: env.GITHUB_SHA!, link }, p, result);
+  await report(
+    github(repo, env.GITHUB_TOKEN!),
+    { repo, base: env.GITHUB_REF_NAME!, sha: env.GITHUB_SHA!, link },
+    p,
+    result,
+  );
   if (result !== "pass") process.exitCode = 1;
 }

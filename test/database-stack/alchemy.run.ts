@@ -5,6 +5,7 @@ import * as Vps from "../../src/index.ts";
 import { defaults } from "../database-settings.ts";
 
 const env = process.env;
+
 const box = Vps.host({
   serverId: env.SERVER_ID!,
   ssh: { destination: env.SERVER!, identityFile: env.SSH_KEY, knownHostsFile: env.KNOWN_HOSTS },
@@ -19,7 +20,10 @@ export default Alchemy.Stack(
     const db = yield* Vps.Database(env.NAME ?? "notes", { ...defaults, version, memory: env.MEMORY });
     const app = yield* Vps.App("api", {
       source: { image: env.IMAGE! },
-      domain: "notes.test", port: 3000, health: "/health", strategy: "replace",
+      domain: "notes.test",
+      port: 3000,
+      health: "/health",
+      strategy: "replace",
       databases: { DATABASE_URL: db.name },
       env: { APP: "notes", VERSION: env.APP_VERSION!, BEHAVIOR: "good" },
     });

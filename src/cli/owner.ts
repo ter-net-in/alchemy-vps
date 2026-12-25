@@ -15,7 +15,11 @@ export async function asRoot<T>(target: SshTarget, action: "take-over" | "grants
 [ "$($R sha256sum /opt/avps/hostd.js 2>/dev/null | cut -d" " -f1)" = ${hash} ] || { echo "hostd on this server is missing or has another version. Run \\\`alchemy-vps init\\\` first." >&2; exit 1; }
 echo avps-owner
 exec $R ${action === "grants" ? "flock /etc/avps " : ""}/opt/avps/bun-${BUN} /opt/avps/hostd.js ${action}`;
-  const text = await remote(target, `sh -c '${script.replaceAll("'", `'\\''`)}'`, JSON.stringify(command)).catch((e: Error) => { throw new Stop(e.message); });
+  const text = await remote(target, `sh -c '${script.replaceAll("'", `'\\''`)}'`, JSON.stringify(command)).catch(
+    (e: Error) => {
+      throw new Stop(e.message);
+    },
+  );
   // A restricted CI key runs cat and returns the request itself, also with exit code zero.
   const lines = text.trim().split("\n");
   if (!lines.includes("avps-owner")) throw new Stop(`${action} needs SSH access as root or with passwordless sudo.`);

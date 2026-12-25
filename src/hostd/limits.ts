@@ -5,14 +5,19 @@ import { docker, inspect, specOf } from "./docker.ts";
 import { log, Refused, sh } from "./util.ts";
 
 const MiB = 1024 ** 2;
+
 const bytes = (s: string) => Number(s.slice(0, -1)) * (s.endsWith("g") ? 1024 : 1) * MiB;
 
 export function assertLimits({ memory, cpus }: Pick<AppSpec, "memory" | "cpus">) {
   if (memory !== undefined) {
     if (typeof memory !== "string" || !/^[1-9][0-9]{0,8}[mg]$/.test(memory) || bytes(memory) < 6 * MiB)
-      throw new Refused(400, 'memory must be a whole number of megabytes or gigabytes, at least "6m", for example "512m" or "1g"');
+      throw new Refused(
+        400,
+        'memory must be a whole number of megabytes or gigabytes, at least "6m", for example "512m" or "1g"',
+      );
     const total = Number(readFileSync("/proc/meminfo", "utf8").match(/^MemTotal:\s+(\d+)/m)?.[1]) * 1024;
-    if (!(bytes(memory) <= total)) throw new Refused(400, `memory asks for ${memory} but the server has ${Math.floor(total / MiB)} MiB of RAM`);
+    if (!(bytes(memory) <= total))
+      throw new Refused(400, `memory asks for ${memory} but the server has ${Math.floor(total / MiB)} MiB of RAM`);
   }
   if (cpus !== undefined && (!Number.isFinite(cpus) || cpus < 0.01 || Math.round(cpus * 1000) / 1000 !== cpus))
     throw new Refused(400, "cpus must be a number of at least 0.01 with at most three decimal places");
@@ -22,8 +27,10 @@ export function assertLimits({ memory, cpus }: Pick<AppSpec, "memory" | "cpus">)
 export async function limitsOf({ memory, cpus }: Pick<AppSpec, "memory" | "cpus">) {
   if (!memory && !cpus) return {};
   const { body: info } = await docker("GET", "/info");
-  if (memory && (!info.MemoryLimit || !info.SwapLimit)) throw new Error("Docker cannot enforce both memory and swap limits on this server");
-  if (cpus && (!info.CpuCfsPeriod || !info.CpuCfsQuota)) throw new Error("Docker cannot enforce CPU limits on this server");
+  if (memory && (!info.MemoryLimit || !info.SwapLimit))
+    throw new Error("Docker cannot enforce both memory and swap limits on this server");
+  if (cpus && (!info.CpuCfsPeriod || !info.CpuCfsQuota))
+    throw new Error("Docker cannot enforce CPU limits on this server");
   if (cpus && cpus > info.NCPU) throw new Error(`cpus asks for ${cpus} but the server has ${info.NCPU}`);
   return {
     ...(memory && { Memory: bytes(memory), MemorySwap: bytes(memory) }),
@@ -49,7 +56,11 @@ export async function outOfMemory(op: Op): Promise<string> {
 export async function watchMemory() {
   let told = false;
   for (;;) {
-    const reader = Bun.spawn(kills("--grep=oom-kill:", "--follow"), { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const reader = Bun.spawn(kills("--grep=oom-kill:", "--follow"), {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
     try {
       let pending = "";
       const decoder = new TextDecoder();
@@ -61,14 +72,20 @@ export async function watchMemory() {
           if (!id) continue;
           const { body } = await docker("GET", `/containers/${id}/json`, undefined, [404]);
           const labels = body?.Config?.Labels;
-          if (labels?.["avps.op"] && !labels["avps.run"]) db.query("UPDATE ops SET oom_killed=1 WHERE id=? AND app=?").run(Number(labels["avps.op"]), labels["avps.app"] ?? "");
+          if (labels?.["avps.op"] && !labels["avps.run"])
+            db.query("UPDATE ops SET oom_killed=1 WHERE id=? AND app=?").run(
+              Number(labels["avps.op"]),
+              labels["avps.app"] ?? "",
+            );
         }
       }
       throw new Error("journalctl stopped");
     } catch (e) {
       if (!told) log(`Cannot read the kernel's log of memory kills (${(e as Error).message}). Trying again.`);
       told = true;
-    } finally { reader.kill(); }
+    } finally {
+      reader.kill();
+    }
     await Bun.sleep(5000);
   }
 }

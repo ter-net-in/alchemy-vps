@@ -2,16 +2,29 @@
 
 /** The runtime of hostd, from npm, pinned. Baseline: also works on virtual machines with an older processor. */
 export const BUN = "1.4.4";
+
 export const BUN_PACKAGES = {
-  aarch64: { name: "bun-linux-aarch64", sha512: "ZTVtpf9zmHSBVPX1sBwe5agGb/rN34yPGg/Hby8e2Ax2uCUA2URZKlZH7qLntK7qaFJCMXh9v0GWNYN2zINz1w==" },
-  x86_64: { name: "bun-linux-x64-baseline", sha512: "FBU6T21NT+i+rESbi0Z8A8G5xN51c+WZ0v6pIjI6szSzOlqVNv64nf7FPnwNIyxKD1M7Wg5cEobLC/QbzCeLtA==" },
+  aarch64: {
+    name: "bun-linux-aarch64",
+    sha512: "ZTVtpf9zmHSBVPX1sBwe5agGb/rN34yPGg/Hby8e2Ax2uCUA2URZKlZH7qLntK7qaFJCMXh9v0GWNYN2zINz1w==",
+  },
+  x86_64: {
+    name: "bun-linux-x64-baseline",
+    sha512: "FBU6T21NT+i+rESbi0Z8A8G5xN51c+WZ0v6pIjI6szSzOlqVNv64nf7FPnwNIyxKD1M7Wg5cEobLC/QbzCeLtA==",
+  },
 } as const;
+
 export type Machine = keyof typeof BUN_PACKAGES;
 
 export const CHECK_PORT = 2020;
 
 /** The Caddy that init starts on a server without one. Pinned: a tag can change. */
-export const CADDY = { version: "2.11.9", image: "caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7", container: "avps-caddy" } as const;
+export const CADDY = {
+  version: "2.11.9",
+  image: "caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
+  container: "avps-caddy",
+} as const;
+
 export const IMPORT = "import /etc/caddy/avps/*.caddy";
 export const EMPTY_CADDYFILE = `# Your own sites can go here. alchemy-vps keeps its sites in the folder below.\n\n${IMPORT}\n`;
 
@@ -134,7 +147,8 @@ echo "adapted=$(caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>
 echo "running=$(curl -s --max-time 5 http://localhost:2019/config/ | tr -d '\\n')"
 `;
 
-const file = (path: string, text: string, mode = "0644") => `install -m ${mode} /dev/stdin ${path}.new <<'AVPS_END'\n${text}AVPS_END\nmv -T ${path}.new ${path}\n`;
+const file = (path: string, text: string, mode = "0644") =>
+  `install -m ${mode} /dev/stdin ${path}.new <<'AVPS_END'\n${text}AVPS_END\nmv -T ${path}.new ${path}\n`;
 
 export interface Install {
   readonly machine: Machine;
@@ -205,7 +219,9 @@ if [ ! -x /opt/avps/bun-${BUN} ]; then
   mv -T /opt/avps/bun-${BUN}.new /opt/avps/bun-${BUN}
 fi
 base64 -d > /opt/avps/hostd.js.new <<'AVPS_END'
-${Buffer.from(bundle).toString("base64").replace(/.{100}/g, "$&\n")}
+${Buffer.from(bundle)
+  .toString("base64")
+  .replace(/.{100}/g, "$&\n")}
 AVPS_END
 chmod 0644 /opt/avps/hostd.js.new
 mv /opt/avps/hostd.js.new /opt/avps/hostd.js

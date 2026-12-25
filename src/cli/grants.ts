@@ -5,11 +5,24 @@ import { confirm, Stop } from "./terminal.ts";
 
 export async function grants(target: SshTarget, file: string | undefined, dry: boolean, yes: boolean) {
   const text = file ? readFileSync(file, "utf8") : undefined;
-  const { before, next, version, omitted, missing } = await asRoot<{ before?: object; next?: object; version: string; omitted?: { stack: string; stage: string }[]; missing: boolean }>(target, "grants", { text });
+  const { before, next, version, omitted, missing } = await asRoot<{
+    before?: object;
+    next?: object;
+    version: string;
+    omitted?: { stack: string; stage: string }[];
+    missing: boolean;
+  }>(target, "grants", { text });
   if (before) console.log(JSON.stringify(before, null, 2));
-  else console.log(missing ? "The grants file is missing. Deploys are blocked." : "This server has no grants file. Deploy keys share access.");
+  else
+    console.log(
+      missing
+        ? "The grants file is missing. Deploys are blocked."
+        : "This server has no grants file. Deploy keys share access.",
+    );
   if (!file) return;
-  console.log("The new grants replace the whole file. Only listed stages with a matching ALCHEMY_VPS_TOKEN can deploy.");
+  console.log(
+    "The new grants replace the whole file. Only listed stages with a matching ALCHEMY_VPS_TOKEN can deploy.",
+  );
   console.log(JSON.stringify(next, null, 2));
   if (omitted?.length) {
     console.log("These registered stages will keep running but cannot deploy with the new grants.");

@@ -5,5 +5,7 @@ export function lastMessage(output: string): string {
   try {
     const { msg, error } = JSON.parse(line) as { msg?: string; error?: string };
     return [msg, error].filter(Boolean).join(": ") || line;
-  } catch { return line; }
+  } catch {
+    return line;
+  }
 }

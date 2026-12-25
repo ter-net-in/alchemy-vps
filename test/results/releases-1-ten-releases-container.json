@@ -2,27 +2,27 @@
   "name": "1-ten-releases",
   "pass": true,
   "result": {
-    "controlSlowestMs": 19,
+    "controlSlowestMs": 104,
     "downtimeMs": [
-      1164,
-      1142,
-      1148,
-      1122,
-      1121
+      1376,
+      2596,
+      1203,
+      1262,
+      1266
     ],
     "downtimeWithOpenRequestMs": [
-      2683,
-      2702,
-      2723,
-      2703,
-      2683
+      2602,
+      11165,
+      10301,
+      3228,
+      2682
     ],
-    "rows": 108,
-    "appBRequests": 594,
+    "rows": 173,
+    "appBRequests": 1093,
     "appBErrors": 0,
     "appBResetsByCaddyReload": 0,
     "appAErrorsOtherThanMaintenance": 0,
     "containersStarted": 12
   },
-  "seconds": 48
+  "seconds": 76
 }

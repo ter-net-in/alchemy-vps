@@ -5,7 +5,9 @@ import { containerOf, docker, DOCKER_ROOT, forgetImage, KEEP } from "./docker.ts
 import { flush, log } from "./util.ts";
 
 const LABEL = "avps.image";
+
 const nameOf = (op: Op) => `${containerOf(op)}-image`;
+
 const holder = async (op: Op) => {
   const { body } = await docker("GET", `/containers/${nameOf(op)}/json`, undefined, [404]);
   if (body?.Config?.Labels?.[LABEL] === String(op.id)) return body as { Id: string; Image: string };
@@ -34,20 +36,35 @@ async function hold(op: Op) {
   }
   if (c?.Image === body.Id) return;
   if (c) await drop(op);
-  const create = (folders: string[]) => docker("POST", `/containers/create?name=${nameOf(op)}`, {
-    Image: image, Entrypoint: ["never-started"], Labels: { [LABEL]: String(op.id) },
-    HostConfig: { NetworkMode: "none", RestartPolicy: { Name: "no" }, Mounts: folders.map((Target) => ({ Type: "tmpfs", Target })) },
-  });
+
+  const create = (folders: string[]) =>
+    docker("POST", `/containers/create?name=${nameOf(op)}`, {
+      Image: image,
+      Entrypoint: ["never-started"],
+      Labels: { [LABEL]: String(op.id) },
+      HostConfig: {
+        NetworkMode: "none",
+        RestartPolicy: { Name: "no" },
+        Mounts: folders.map((Target) => ({ Type: "tmpfs", Target })),
+      },
+    });
+
   // Without this Docker makes a volume for each folder that the image declares, and copies its files. That is still better
   // than nothing for names that Docker allows in an image but not here, such as "cache" or both "/cache" and "/cache/".
   const folders = Object.keys(body.Config?.Volumes ?? {});
-  await create(folders).catch((e) => { if (!folders.length) throw e; return create([]); });
+  await create(folders).catch((e) => {
+    if (!folders.length) throw e;
+    return create([]);
+  });
   await flush(DOCKER_ROOT);
 }
 
 /** Never a reason to stop a release or to keep it from finishing. */
 export async function holdImages(ops: Op[]) {
-  for (const op of ops) await hold(op).catch((e: Error) => log(`a cleanup of Docker could remove the image of release ${op.id}: ${e.message}`));
+  for (const op of ops)
+    await hold(op).catch((e: Error) =>
+      log(`a cleanup of Docker could remove the image of release ${op.id}: ${e.message}`),
+    );
 }
 
 export async function dropImage(op: Op) {
@@ -59,12 +76,22 @@ export async function dropImage(op: Op) {
 /** What is left of releases that are already forgotten: Docker could not remove it, or a power loss brought it back. */
 export async function sweepImages() {
   try {
-    const list = async (what: string, filters: object) => (await docker("GET", `/${what}/json?all=true&filters=${encodeURIComponent(JSON.stringify(filters))}`)).body as { Labels?: Record<string, string>; RepoTags?: string[] }[];
+    const list = async (what: string, filters: object) =>
+      (await docker("GET", `/${what}/json?all=true&filters=${encodeURIComponent(JSON.stringify(filters))}`)).body as {
+        Labels?: Record<string, string>;
+        RepoTags?: string[];
+      }[];
+
     const holders = (await list("containers", { label: [LABEL] })).map((c) => Number(c.Labels![LABEL]));
-    const images = (await list("images", { reference: [KEEP] })).flatMap((i) => i.RepoTags ?? []).filter((t) => t.startsWith(`${KEEP}:r`)).map((t) => Number(t.slice(KEEP.length + 2)));
+    const images = (await list("images", { reference: [KEEP] }))
+      .flatMap((i) => i.RepoTags ?? [])
+      .filter((t) => t.startsWith(`${KEEP}:r`))
+      .map((t) => Number(t.slice(KEEP.length + 2)));
     for (const id of new Set([...holders, ...images])) {
       const op = getOp(id);
       if (op?.kind === "release" && op.secrets === null) await dropImage(op); // jobs look after their own
     }
-  } catch (e) { log(`could not clean up old images: ${(e as Error).message}`); }
+  } catch (e) {
+    log(`could not clean up old images: ${(e as Error).message}`);
+  }
 }

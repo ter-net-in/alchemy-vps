@@ -24,7 +24,11 @@ export interface DockerfileSource {
   args?: Record<string, string>;
 }
 
-interface Entry { readonly path: string; readonly link: boolean }
+interface Entry {
+  readonly path: string;
+  readonly link: boolean;
+}
+
 export interface Listing {
   readonly root: string;
   readonly entries: readonly Entry[];
@@ -34,6 +38,7 @@ export interface Listing {
 
 const NEVER = new Set([".git", ".alchemy"]); // history and local state, at any depth
 const SECRET_FILE = /^\.env(\.local|\..+\.local)?$/;
+
 /** Sorts the same on every machine, whatever its language. */
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -42,7 +47,8 @@ function git(root: string, ...args: string[]): string[] | undefined {
   if (r.status === 0) return r.stdout.split("\0").filter(Boolean);
   // Without a repository every file counts. With one, guessing could send files that git was told to leave out.
   for (let dir = root; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) throw new Error(`git cannot list the files of ${root}: ${r.error?.message ?? r.stderr.trim()}`);
+    if (existsSync(join(dir, ".git")))
+      throw new Error(`git cannot list the files of ${root}: ${r.error?.message ?? r.stderr.trim()}`);
     if (dir === dirname(dir)) return undefined;
   }
 }
@@ -62,7 +68,8 @@ async function everything(root: string, prunes: (dir: string) => boolean): Promi
 
 const dockerfileOf = (source: DockerfileSource) => {
   const path = (source.dockerfile ?? "Dockerfile").replaceAll("\\", "/").replace(/^(\.\/)+/, "");
-  if (path.startsWith("/") || path.split("/").includes("..")) throw new Error(`the Dockerfile must be inside the folder "${source.context}"`);
+  if (path.startsWith("/") || path.split("/").includes(".."))
+    throw new Error(`the Dockerfile must be inside the folder "${source.context}"`);
   return path;
 };
 
@@ -86,7 +93,10 @@ export async function listFiles(source: DockerfileSource): Promise<Listing> {
     paths = (await everything(root, rules.prunes)).filter((p) => p !== ignoreFile && !rules.ignores(p));
     const ignored = new Set(tracked && git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard"));
     surprising = paths.filter((p) => ignored.has(p)).sort(byCode);
-  } else paths = tracked ? git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")! : await everything(root, () => false);
+  } else
+    paths = tracked
+      ? git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")!
+      : await everything(root, () => false);
 
   const known = new Set(tracked);
   const entries: Entry[] = [];
@@ -95,8 +105,13 @@ export async function listFiles(source: DockerfileSource): Promise<Listing> {
     const stat = await lstat(join(root, path)).catch(() => undefined);
     if (!stat) continue; // deleted, but git still lists it
     if (SECRET_FILE.test(basename(path)) && !known.has(path))
-      throw new Error(`${path} would be sent to the server and end up in the image. Add it to ${ignoreFile ?? ".gitignore or .dockerignore"}, and pass secrets through \`env\` with Redacted.`);
-    if (stat.isDirectory()) throw new Error(`${path} is a repository of its own, so git does not list its files. Add a .dockerignore to decide yourself what is sent.`);
+      throw new Error(
+        `${path} would be sent to the server and end up in the image. Add it to ${ignoreFile ?? ".gitignore or .dockerignore"}, and pass secrets through \`env\` with Redacted.`,
+      );
+    if (stat.isDirectory())
+      throw new Error(
+        `${path} is a repository of its own, so git does not list its files. Add a .dockerignore to decide yourself what is sent.`,
+      );
     if (stat.isFile() || stat.isSymbolicLink()) entries.push({ path, link: stat.isSymbolicLink() });
   }
   return { root, entries, surprising };
@@ -106,34 +121,56 @@ export async function listFiles(source: DockerfileSource): Promise<Listing> {
 export async function listSite(dir: string) {
   if (!dir || !(await lstat(resolve(dir))).isDirectory()) throw new Error("dir must be a folder, not a symbolic link");
   const root = await realpath(resolve(dir));
-  if (root.split("/").some((part) => NEVER.has(part))) throw new Error("a static site cannot be served from .git or .alchemy");
+  if (root.split("/").some((part) => NEVER.has(part)))
+    throw new Error("a static site cannot be served from .git or .alchemy");
   const entries: Entry[] = [];
-  let hidden = 0, folders = 0;
+  let hidden = 0,
+    folders = 0;
+
   const visit = async (prefix: string) => {
     const folder = resolve(root, prefix);
-    if (await realpath(folder) !== folder) throw new Changed();
+    if ((await realpath(folder)) !== folder) throw new Changed();
     for (const child of await readdir(folder, { withFileTypes: true })) {
-      if (child.name.startsWith(".")) { hidden++; continue; }
+      if (child.name.startsWith(".")) {
+        hidden++;
+        continue;
+      }
       const path = prefix + child.name;
-      if (!sitePath(path)) throw new Error(`${JSON.stringify(path)} is not a safe file name for a static site. Use letters, numbers, _, -, ., +, ~ and @, up to 240 characters per path.`);
+      if (!sitePath(path))
+        throw new Error(
+          `${JSON.stringify(path)} is not a safe file name for a static site. Use letters, numbers, _, -, ., +, ~ and @, up to 240 characters per path.`,
+        );
       if (child.isDirectory()) {
         if (++folders > MAX_FILES) throw new Error(`a static site may have at most ${MAX_FILES} folders`);
         await visit(path + "/");
       } else {
-        if (!child.isFile()) throw new Error(`${path} is a link or special file. A static site can only contain ordinary files.`);
+        if (!child.isFile())
+          throw new Error(`${path} is a link or special file. A static site can only contain ordinary files.`);
         if (entries.length >= MAX_FILES) throw new Error(`a static site may have at most ${MAX_FILES} files`);
         entries.push({ path, link: false });
       }
     }
   };
+
   await visit("");
   entries.sort((a, b) => byCode(a.path, b.path));
   const listing: Listing = { root, entries, surprising: [] };
-  return { listing, hidden, ...await read(null, listing) };
+  return { listing, hidden, ...(await read(null, listing)) };
 }
 
-type Meta = { readonly entry: Entry; readonly mode: number; readonly size: number; readonly mtime: Date; readonly target?: string };
-interface Sink { start(meta: Meta): void; data(chunk: Buffer): Promise<void> | void; end(): Promise<void> }
+type Meta = {
+  readonly entry: Entry;
+  readonly mode: number;
+  readonly size: number;
+  readonly mtime: Date;
+  readonly target?: string;
+};
+
+interface Sink {
+  start(meta: Meta): void;
+  data(chunk: Buffer): Promise<void> | void;
+  end(): Promise<void>;
+}
 
 /** A site (source = null) uses names and contents. Builds also hash links and executable bits. Neither uses dates. */
 async function read(source: DockerfileSource | null, listing: Listing, sink?: Sink) {
@@ -142,10 +179,16 @@ async function read(source: DockerfileSource | null, listing: Listing, sink?: Si
   const total = createHash("sha256");
   const buffer = Buffer.allocUnsafe(256 * 1024);
   const add = (value: unknown) => total.update(JSON.stringify(value) + "\n");
-  if (source) add(["alchemy-vps source 1", dockerfileOf(source), source.target ?? null, Object.entries(source.args ?? {}).sort(([a], [b]) => byCode(a, b))]);
+  if (source)
+    add([
+      "alchemy-vps source 1",
+      dockerfileOf(source),
+      source.target ?? null,
+      Object.entries(source.args ?? {}).sort(([a], [b]) => byCode(a, b)),
+    ]);
   for (const entry of listing.entries) {
     const path = join(listing.root, entry.path);
-    if (!source && (entry.link || !sitePath(entry.path) || await realpath(path) !== path)) throw new Changed();
+    if (!source && (entry.link || !sitePath(entry.path) || (await realpath(path)) !== path)) throw new Changed();
     if (entry.link) {
       const target = await readlink(path);
       add([entry.path, "link", target]);
@@ -158,14 +201,14 @@ async function read(source: DockerfileSource | null, listing: Listing, sink?: Si
       const stat = await file.stat();
       const { size, mode, mtime } = stat;
       if (!source) {
-        if (!stat.isFile() || await realpath(path) !== path) throw new Changed();
-        checkSize(size, bytes += size);
+        if (!stat.isFile() || (await realpath(path)) !== path) throw new Changed();
+        checkSize(size, (bytes += size));
       }
       const executable = (mode & 0o100) !== 0;
       const content = createHash("sha256");
       // The dates are sent as they are: web servers use them to tell browsers whether a file changed.
       sink?.start({ entry, mode: executable ? 0o755 : 0o644, size, mtime });
-      for (let left = size; left > 0; ) {
+      for (let left = size; left > 0;) {
         const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, left));
         if (!bytesRead) throw new Changed();
         const chunk = buffer.subarray(0, bytesRead);
@@ -176,18 +219,25 @@ async function read(source: DockerfileSource | null, listing: Listing, sink?: Si
       await sink?.end();
       if (source) add([entry.path, executable ? "program" : "file", content.digest("hex")]);
       else files.push({ path: entry.path, size, hash: content.digest("hex") });
-    } finally { await file.close(); }
+    } finally {
+      await file.close();
+    }
   }
   return { hash: source ? total.digest("hex") : siteHash(files), files };
 }
 
 export class Changed extends Error {
-  constructor() { super("the files changed after the plan was made. Nothing was deployed. Run the deploy again."); }
+  constructor() {
+    super("the files changed after the plan was made. Nothing was deployed. Run the deploy again.");
+  }
 }
 
 export function assertSource(source: DockerfileSource) {
   for (const [name, value] of Object.entries(source.args ?? {}))
-    if (Redacted.isRedacted(value)) throw new Error(`the build argument ${name} is a secret, but build arguments stay readable in the image. Use \`env\` instead.`);
+    if (Redacted.isRedacted(value))
+      throw new Error(
+        `the build argument ${name} is a secret, but build arguments stay readable in the image. Use \`env\` instead.`,
+      );
 }
 
 export async function hashSource(source: DockerfileSource): Promise<string> {
@@ -196,7 +246,12 @@ export async function hashSource(source: DockerfileSource): Promise<string> {
 }
 
 /** The compressed archive in parts. Ends with an error if the files no longer have the hash that was planned. */
-export async function* packSource(source: DockerfileSource | null, listing: Listing, expected: string, partSize = 4 << 20): AsyncGenerator<Uint8Array> {
+export async function* packSource(
+  source: DockerfileSource | null,
+  listing: Listing,
+  expected: string,
+  partSize = 4 << 20,
+): AsyncGenerator<Uint8Array> {
   const tar = pack();
   const gzip = createGzip();
   tar.on("error", (e: Error) => gzip.destroy(e));
@@ -207,16 +262,33 @@ export async function* packSource(source: DockerfileSource | null, listing: List
   const reading = read(source, listing, {
     start: ({ entry: { path }, target, ...header }) => {
       let done: (e?: Error | null) => void;
-      written = new Promise((ok, no) => { done = (e) => (e ? no(e) : ok()); });
+      written = new Promise((ok, no) => {
+        done = (e) => (e ? no(e) : ok());
+      });
       written.catch(() => {}); // seen below, or in the error of the stream
-      entry = target === undefined ? tar.entry({ name: path, type: "file", ...header }, (e) => done(e)) as unknown as Writable : tar.entry({ name: path, type: "symlink", linkname: target, ...header }, (e) => done(e)) as unknown as Writable;
+      entry =
+        target === undefined
+          ? (tar.entry({ name: path, type: "file", ...header }, (e) => done(e)) as unknown as Writable)
+          : (tar.entry({ name: path, type: "symlink", linkname: target, ...header }, (e) =>
+              done(e),
+            ) as unknown as Writable);
     },
-    data: (chunk) => (entry.write(chunk) ? undefined : Promise.race([new Promise<void>((ok) => entry.once("drain", ok)), stopped])),
-    end: () => { entry.end(); return written; },
-  }).then(({ hash }) => { if (hash !== expected) throw new Changed(); tar.finalize(); });
+
+    data: (chunk) =>
+      entry.write(chunk) ? undefined : Promise.race([new Promise<void>((ok) => entry.once("drain", ok)), stopped]),
+
+    end: () => {
+      entry.end();
+      return written;
+    },
+  }).then(({ hash }) => {
+    if (hash !== expected) throw new Changed();
+    tar.finalize();
+  });
   reading.catch((e: Error) => gzip.destroy(e));
   try {
-    let parts: Buffer[] = [], length = 0;
+    let parts: Buffer[] = [],
+      length = 0;
     for await (const chunk of gzip as AsyncIterable<Buffer>) {
       parts.push(chunk);
       if ((length += chunk.length) < partSize) continue;
@@ -225,5 +297,8 @@ export async function* packSource(source: DockerfileSource | null, listing: List
     }
     await reading;
     if (length) yield Buffer.concat(parts);
-  } finally { tar.destroy(null); gzip.destroy(); }
+  } finally {
+    tar.destroy(null);
+    gzip.destroy();
+  }
 }

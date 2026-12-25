@@ -14,17 +14,26 @@ function repository(remote: string) {
   let url: URL;
   try {
     url = new URL(!remote.includes("://") && scp ? `ssh://${scp[1]}/${scp[2]}` : remote);
-  } catch { return; }
+  } catch {
+    return;
+  }
   if (!["https:", "http:", "ssh:", "git:"].includes(url.protocol) || !url.hostname) return;
   const port = url.port && !(url.protocol === "ssh:" && url.port === "22") ? `:${url.port}` : "";
   // GitHub, GitLab and others ignore case. Git also accepts git@host:/path.
-  const path = url.pathname.toLowerCase().replace(/^\/+/, "/").replace(/\/+$/, "").replace(/\.git$/, "");
+  const path = url.pathname
+    .toLowerCase()
+    .replace(/^\/+/, "/")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "");
   if (path) return `${url.hostname.toLowerCase()}${port}${path}`;
 }
 
 export function projectId(project?: string) {
   if (project !== undefined) {
-    if (!validProject(project)) throw new Error("Give Vps.host a public project name of up to 96 letters, digits, dots, underscores, slashes or hyphens, starting with a letter or digit.");
+    if (!validProject(project))
+      throw new Error(
+        "Give Vps.host a public project name of up to 96 letters, digits, dots, underscores, slashes or hyphens, starting with a letter or digit.",
+      );
     return project;
   }
 
@@ -38,6 +47,13 @@ export function projectId(project?: string) {
       if (root && /^[a-f0-9]{40,64}$/.test(root)) source = `root:${root}`;
     }
   }
-  if (prefix === undefined || !source) throw new Error('Cannot identify this Git project. Set a public name in Vps.host({ project: "my-project", ... }).');
-  return "git-" + createHash("sha256").update(JSON.stringify([source, prefix])).digest("hex").slice(0, 32);
+  if (prefix === undefined || !source)
+    throw new Error('Cannot identify this Git project. Set a public name in Vps.host({ project: "my-project", ... }).');
+  return (
+    "git-" +
+    createHash("sha256")
+      .update(JSON.stringify([source, prefix]))
+      .digest("hex")
+      .slice(0, 32)
+  );
 }

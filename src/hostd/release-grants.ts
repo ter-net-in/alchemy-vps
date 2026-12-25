@@ -19,7 +19,9 @@ export function materialize(ref: Stage, spec: ContainerSpec, approved?: string) 
   const { secrets, ...rest } = spec;
   const files = paths.map((path) => ownerFile(path, "the granted envFrom file")!);
   // Overriding a file key must count as a change even if the caller guessed the same value.
-  const envVersion = files.length ? digest(["envFrom", ref.stack, ref.stage, spec.envFrom, Object.keys(secrets).sort(), files]) : undefined;
+  const envVersion = files.length
+    ? digest(["envFrom", ref.stack, ref.stage, spec.envFrom, Object.keys(secrets).sort(), files])
+    : undefined;
   if (approved !== undefined && approved !== envVersion)
     throw new Refused(409, "An envFrom file changed after planning. Review the plan again.");
   const hidden: Record<string, string> = Object.create(null);
@@ -28,6 +30,7 @@ export function materialize(ref: Stage, spec: ContainerSpec, approved?: string) 
   for (const k of Object.keys(spec.databases ?? {})) delete hidden[k];
   return {
     settings: { ...rest, ...(envVersion && { envVersion }) },
-    secrets: { ...hidden, ...secrets }, envVersion,
+    secrets: { ...hidden, ...secrets },
+    envVersion,
   };
 }

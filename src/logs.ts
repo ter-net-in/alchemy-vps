@@ -10,7 +10,12 @@ interface Options {
   run?: number;
 }
 
-export async function* readLogs(connection: Connection, ref: AppRef, options: Options, signal: AbortSignal): AsyncGenerator<LogLine> {
+export async function* readLogs(
+  connection: Connection,
+  ref: AppRef,
+  options: Options,
+  signal: AbortSignal,
+): AsyncGenerator<LogLine> {
   const query = new URLSearchParams({ ...ref });
   if (options.follow) query.set("follow", "true");
   if (options.lines !== undefined) query.set("lines", String(options.lines));
@@ -35,7 +40,7 @@ export async function* readLogs(connection: Connection, ref: AppRef, options: Op
   throw new Error("The connection to the log was lost.");
 }
 
-const quote = (s: string) => /^[\w./:@-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'";
+const quote = (s: string) => (/^[\w./:@-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'");
 
 export const logHint = (target: SshTarget, op: OpView) =>
   op.hasLogs ? `\nRead its log with ${logCommand(target, op.app, "--release", op.id)}` : "";
@@ -43,10 +48,17 @@ export const logHint = (target: SshTarget, op: OpView) =>
 /** Include the same SSH options, so the command also works with a non-standard port or identity. */
 export function logCommand(target: SshTarget, { stack, stage, app }: AppRef, which: "--release" | "--run", id: number) {
   const args = [
-    target.destination, ...(target.port ? ["-p", String(target.port)] : []),
+    target.destination,
+    ...(target.port ? ["-p", String(target.port)] : []),
     ...(target.identityFile ? ["-i", target.identityFile] : []),
     ...(target.knownHostsFile ? ["--known-hosts", target.knownHostsFile] : []),
-    "--stack", stack, "--stage", stage, app, which, String(id),
+    "--stack",
+    stack,
+    "--stage",
+    stage,
+    app,
+    which,
+    String(id),
   ];
   return `alchemy-vps logs ${args.map(quote).join(" ")}`;
 }

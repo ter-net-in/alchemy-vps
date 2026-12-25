@@ -10,12 +10,26 @@ import { uploadId } from "./grants.ts";
 import { checkAccepting, idOf, track, view } from "./releases.ts";
 import type { Asked, Handler } from "./requests.ts";
 import { assertDomainFree, hasCertificate, publishRoutes } from "./routes.ts";
-import { changes, checkArchive, checkManifest, complete, fields, pointLink, prepare, present, prune, root, validHash, type Archive } from "./site-files.ts";
+import {
+  changes,
+  checkArchive,
+  checkManifest,
+  complete,
+  fields,
+  pointLink,
+  prepare,
+  present,
+  prune,
+  root,
+  validHash,
+  type Archive,
+} from "./site-files.ts";
 import { currentOf, keep, kept, liveSites, route, specOf } from "./site-routes.ts";
 import { checkOwner } from "./stack-names.ts";
 import { insist, Refused } from "./util.ts";
 
 const owner = (app: string): DomainOwner => ({ kind: "site", id: app });
+
 const keepLiveDomain = (app: string, live: Op | null) => keepDomains(owner(app), live ? [specOf(live).domain] : []);
 
 async function deploy(op: Op, plan?: ReturnType<typeof changes>, archive?: Archive) {
@@ -25,47 +39,62 @@ async function deploy(op: Op, plan?: ReturnType<typeof changes>, archive?: Archi
       await adapt(route(op)); // reject unsupported Caddy settings before the commit
     });
     await step("site-files", () => prepare(op, currentOf(op.app), plan, archive));
-    await step("site-commit", () => db.transaction(() => {
-      db.query("UPDATE static_sites SET current=? WHERE app=?").run(op.id, op.app);
-      setPhase(op, "committed");
-    }).immediate());
+    await step("site-commit", () =>
+      db
+        .transaction(() => {
+          db.query("UPDATE static_sites SET current=? WHERE app=?").run(op.id, op.app);
+          setPhase(op, "committed");
+        })
+        .immediate(),
+    );
   } catch (e) {
     if (getOp(op.id).phase !== "committed") return undo(op, (e as Error).message);
   }
   await finish(op);
 }
 
-const undo = (op: Op, error: string) => insist(`undoing static release ${op.id}`, () => step("site-undo", async () => {
-  const live = currentOf(op.app);
-  await prune(op.app, keep(live));
-  db.transaction(() => {
-    keepLiveDomain(op.app, live);
-    if (!live) db.query("DELETE FROM static_sites WHERE app=?").run(op.app);
-    setPhase(op, "failed", { error });
-  }).immediate();
-}));
+const undo = (op: Op, error: string) =>
+  insist(`undoing static release ${op.id}`, () =>
+    step("site-undo", async () => {
+      const live = currentOf(op.app);
+      await prune(op.app, keep(live));
+      db.transaction(() => {
+        keepLiveDomain(op.app, live);
+        if (!live) db.query("DELETE FROM static_sites WHERE app=?").run(op.app);
+        setPhase(op, "failed", { error });
+      }).immediate();
+    }),
+  );
 
 /** Do not remove files or free the old domain while Caddy may still serve that version. */
-const finish = (op: Op) => insist(`finishing static release ${op.id}`, async () => {
-  const live = currentOf(op.app);
-  await step("site-open", () => {
-    if (live) pointLink(op.app, live); // before Caddy shows the new pages
-    return publishRoutes();
+const finish = (op: Op) =>
+  insist(`finishing static release ${op.id}`, async () => {
+    const live = currentOf(op.app);
+    await step("site-open", () => {
+      if (live) pointLink(op.app, live); // before Caddy shows the new pages
+      return publishRoutes();
+    });
+    await step("site-clean", () => {
+      if (!live) pointLink(op.app, null);
+      return prune(op.app, keep(live));
+    });
+    await step("site-finish", () =>
+      db
+        .transaction(() => {
+          keepLiveDomain(op.app, live);
+          if (!live) db.query("DELETE FROM static_sites WHERE app=?").run(op.app);
+          setPhase(op, live ? "succeeded" : "deleted");
+        })
+        .immediate(),
+    );
   });
-  await step("site-clean", () => {
-    if (!live) pointLink(op.app, null);
-    return prune(op.app, keep(live));
-  });
-  await step("site-finish", () => db.transaction(() => {
-    keepLiveDomain(op.app, live);
-    if (!live) db.query("DELETE FROM static_sites WHERE app=?").run(op.app);
-    setPhase(op, live ? "succeeded" : "deleted");
-  }).immediate());
-});
 
 export function recover() {
-  const pending = db.query(`SELECT * FROM ops WHERE kind IN ('site','site-delete') AND phase NOT IN ${SETTLED}`).all() as Op[];
-  for (const op of pending) track(op, () => op.phase === "committed" ? finish(op) : undo(op, "interrupted by a restart"));
+  const pending = db
+    .query(`SELECT * FROM ops WHERE kind IN ('site','site-delete') AND phase NOT IN ${SETTLED}`)
+    .all() as Op[];
+  for (const op of pending)
+    track(op, () => (op.phase === "committed" ? finish(op) : undo(op, "interrupted by a restart")));
 }
 
 function settings(spec: SiteSpec) {
@@ -74,7 +103,8 @@ function settings(spec: SiteSpec) {
   assertDomain(domain);
   if (!validHash(source)) throw new Refused(400, "invalid static site hash");
   if (spa !== undefined && typeof spa !== "boolean") throw new Refused(400, "spa must be true or false");
-  if (notFound !== undefined && !sitePath(notFound)) throw new Refused(400, "notFound must be a file inside the static site");
+  if (notFound !== undefined && !sitePath(notFound))
+    throw new Refused(400, "notFound must be a file inside the static site");
   return JSON.stringify({ domain, source, spa, notFound });
 }
 
@@ -83,7 +113,8 @@ function compare(app: string, spec?: SiteSpec, files?: SiteFile[]) {
   const wanted = spec === undefined ? undefined : settings(spec);
   if (spec) checkDomains(owner(app), [spec.domain]);
   if (files !== undefined && !spec) throw new Refused(400, "the static site settings are missing");
-  const needed = files === undefined ? undefined : changes(live, checkManifest(spec!, files)).changed.map((f) => f.path);
+  const needed =
+    files === undefined ? undefined : changes(live, checkManifest(spec!, files)).changed.map((f) => f.path);
   return { live: live && view(live), same: !!live && live.spec === wanted && complete(live), needed };
 }
 
@@ -116,8 +147,14 @@ function accept({ body, held, client, path }: Asked, ref: AppRef) {
       spec = live.spec;
       if (!deleting) {
         const options = kept(live);
-        target = options.find((op) => to === undefined ? op.id < root(live) : op.id === to);
-        if (!target) throw new Refused(404, to === undefined ? `${ref.app} has no earlier release to return to` : `release ${to} is not one of the kept releases`);
+        target = options.find((op) => (to === undefined ? op.id < root(live) : op.id === to));
+        if (!target)
+          throw new Refused(
+            404,
+            to === undefined
+              ? `${ref.app} has no earlier release to return to`
+              : `release ${to} is not one of the kept releases`,
+          );
         spec = target.spec;
       }
     }
@@ -125,11 +162,33 @@ function accept({ body, held, client, path }: Asked, ref: AppRef) {
       reserveDomains(owner(app), [JSON.parse(spec).domain]);
       db.query("INSERT OR IGNORE INTO static_sites VALUES (?,NULL)").run(app);
     } else db.query("UPDATE static_sites SET current=NULL WHERE app=?").run(app);
-    const { lastInsertRowid } = db.query("INSERT INTO ops(kind,key,digest,stack,stage,name,app,spec,rollback_of,previous,phase,port,client,at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?)")
-      .run(deleting ? "site-delete" : "site", key, asked, ref.stack, ref.stage, ref.app, app, spec, target?.id ?? null, live?.id ?? null, deleting ? "committed" : "accepted", client, new Date().toISOString());
+    const { lastInsertRowid } = db
+      .query(
+        "INSERT INTO ops(kind,key,digest,stack,stage,name,app,spec,rollback_of,previous,phase,port,client,at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
+      )
+      .run(
+        deleting ? "site-delete" : "site",
+        key,
+        asked,
+        ref.stack,
+        ref.stage,
+        ref.app,
+        app,
+        spec,
+        target?.id ?? null,
+        live?.id ?? null,
+        deleting ? "committed" : "accepted",
+        client,
+        new Date().toISOString(),
+      );
     const op = getOp(Number(lastInsertRowid));
-    if (plan) db.query("INSERT INTO site_files(id,folder,files) VALUES (?,?,?)").run(op.id, crypto.randomUUID(), JSON.stringify(plan.files));
-    return { op, start: () => deleting ? finish(op) : deploy(op, plan, body) };
+    if (plan)
+      db.query("INSERT INTO site_files(id,folder,files) VALUES (?,?,?)").run(
+        op.id,
+        crypto.randomUUID(),
+        JSON.stringify(plan.files),
+      );
+    return { op, start: () => (deleting ? finish(op) : deploy(op, plan, body)) };
   });
   if (start) track(op, start);
   return view(op);
@@ -141,13 +200,18 @@ const requests: Record<string, string[]> = {
   "/sites/rollback": ["ref", "key", "to"],
   "/sites/delete": ["ref", "key"],
 };
+
 export const handle: Handler = (request) => {
   const { method, path, body } = request;
   if (method !== "POST" || !requests[path]) throw new Refused(404, "unknown static site request");
   fields(body, requests[path]);
   const ref = body.ref as AppRef;
   fields(ref, ["stack", "stage", "app"]);
-  if ([ref.stack, ref.stage, ref.app].some((s) => typeof s !== "string" || !s || s.length > 200 || /[\0-\x1f\x7f-\x9f\p{Cs}]/u.test(s)))
+  if (
+    [ref.stack, ref.stage, ref.app].some(
+      (s) => typeof s !== "string" || !s || s.length > 200 || /[\0-\x1f\x7f-\x9f\p{Cs}]/u.test(s),
+    )
+  )
     throw new Refused(400, "stack, stage and site must be ordinary names");
   if (path !== "/sites/compare") return Response.json(accept(request, ref));
   checkOwner(ref.stack, ref.stage, request.project);
@@ -156,7 +220,14 @@ export const handle: Handler = (request) => {
 
 export async function status(only?: AppRef): Promise<AppStatus[]> {
   const sites = only ? [currentOf(idOf(only))] : liveSites();
-  return Promise.all(sites.filter((op) => op !== null).map(async (op) => ({
-    live: view(op), running: present(op), certificate: await hasCertificate(specOf(op).domain) ? "ready" as const : "pending" as const, kept: kept(op).map(view),
-  })));
+  return Promise.all(
+    sites
+      .filter((op) => op !== null)
+      .map(async (op) => ({
+        live: view(op),
+        running: present(op),
+        certificate: (await hasCertificate(specOf(op).domain)) ? ("ready" as const) : ("pending" as const),
+        kept: kept(op).map(view),
+      })),
+  );
 }

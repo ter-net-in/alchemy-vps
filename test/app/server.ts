@@ -12,6 +12,7 @@ if (behavior === "crash") process.exit(1);
 
 let db: Database | undefined;
 let table = "";
+
 if (existsSync("/data")) {
   db = new Database("/data/app.sqlite", { create: true });
   db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS meta(schema INTEGER)");
@@ -29,13 +30,16 @@ if (existsSync("/data")) {
     db.exec(`BEGIN; ALTER TABLE rows_v${current} RENAME TO rows_v${schema}; UPDATE meta SET schema=${schema}; COMMIT`);
   }
   table = `rows_v${schema}`;
-  if (behavior.startsWith("migrate-then")) db.exec(`INSERT INTO ${table} VALUES ('written-by-failed-${version}', '${version}')`);
+  if (behavior.startsWith("migrate-then"))
+    db.exec(`INSERT INTO ${table} VALUES ('written-by-failed-${version}', '${version}')`);
 }
+
 if (behavior === "migrate-then-crash") process.exit(1);
 
 const server = Bun.serve({
   port: 3000,
   idleTimeout: 60,
+
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
@@ -57,6 +61,7 @@ const server = Bun.serve({
     return Response.json({ app, version }, { headers });
   },
 });
+
 process.on("SIGTERM", async () => {
   await server.stop();
   db?.close();

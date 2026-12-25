@@ -16,31 +16,39 @@ export interface JobProps extends ContainerProps {
   timeoutMinutes?: number;
 }
 
-export interface JobAttributes { release: number }
+export interface JobAttributes {
+  release: number;
+}
+
 export type Job = Resource<"Vps.Job", JobProps, JobAttributes, never, Providers>;
 
 // Alchemy skips the planning read on a first deploy with unresolved properties such as db.name.
 // Check the schedule and remember a known source even then. The resource belongs to this stack evaluation only.
 export const plannedSources = new WeakMap<object, string>();
+
 export const Job = new Proxy(Resource<Job>("Vps.Job"), {
   apply(target, self, args) {
     const result = Reflect.apply(target, self, args);
     if (typeof args[0] !== "string") return result;
-    return Effect.tap(result as Effect.Effect<Job>, (job) => Effect.gen(function* () {
-      const props = job.Props;
-      if (isResolved(props.schedule) && isResolved(props.timeZone)) nextRun(props, Date.now());
-      if (!isResolved(props as unknown) && isResolved(props.source) && "context" in props.source) {
-        const source = props.source;
-        const hash = yield* Effect.promise(() => hashSource(source).catch(() => undefined));
-        plannedSources.set(job, hash ? `source:${hash}` : "nothing was approved");
-      }
-    }));
+    return Effect.tap(result as Effect.Effect<Job>, (job) =>
+      Effect.gen(function* () {
+        const props = job.Props;
+        if (isResolved(props.schedule) && isResolved(props.timeZone)) nextRun(props, Date.now());
+        if (!isResolved(props as unknown) && isResolved(props.source) && "context" in props.source) {
+          const source = props.source;
+          const hash = yield* Effect.promise(() => hashSource(source).catch(() => undefined));
+          plannedSources.set(job, hash ? `source:${hash}` : "nothing was approved");
+        }
+      }),
+    );
   },
 });
 
 export function jobSpec(props: JobProps, image: string): JobSpec {
   const { schedule, timeZone, timeoutMinutes } = props;
-  return { ...containerSpec(props, image), schedule,
+  return {
+    ...containerSpec(props, image),
+    schedule,
     ...(timeZone !== undefined && { timeZone }),
     ...(timeoutMinutes !== undefined && { timeoutMinutes }),
   };

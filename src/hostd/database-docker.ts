@@ -8,8 +8,15 @@ import { step } from "./failpoints.ts";
 import { createBridge } from "./networks.ts";
 import { flush, log, Refused, sh } from "./util.ts";
 
-const labels = (r: Row) => ({ "avps.database": r.id, "avps.stack": r.stack, "avps.stage": r.stage, "avps.name": r.name });
+const labels = (r: Row) => ({
+  "avps.database": r.id,
+  "avps.stack": r.stack,
+  "avps.stage": r.stage,
+  "avps.name": r.name,
+});
+
 const hash = (x: unknown) => new Bun.CryptoHasher("sha256").update(JSON.stringify(x)).digest("hex");
+
 // Keep recognizing existing Docker labels after the numeric settings migration.
 function revision(r: Row) {
   const spec = JSON.parse(r.spec);
@@ -17,15 +24,24 @@ function revision(r: Row) {
   if (old && r.image === old.image && spec.version === old.version) spec.version = old.number;
   return hash([JSON.stringify(spec), r.image]);
 }
+
 /** What this hostd would give the container, such as its command. Another one alone waits for a deploy, like a new image. */
 const setup = (s: Service) => hash({ ...s, tag: undefined });
+
 const holder = (r: Row) => `${dockerName(r)}-pin`;
+
 const initializer = (r: Row) => `${dockerName(r)}-init`;
+
 /** The container that is being replaced. Docker's prune deletes a volume that no container has, so one always has it. */
 const retired = (r: Row) => `${dockerName(r)}-old`;
 
 async function ours(row: Row, kind: "containers" | "networks" | "volumes", name: string) {
-  const { status, body } = await docker("GET", `/${kind}/${name}${kind === "containers" ? "/json" : ""}`, undefined, [404]);
+  const { status, body } = await docker(
+    "GET",
+    `/${kind}/${name}${kind === "containers" ? "/json" : ""}`,
+    undefined,
+    [404],
+  );
   if (status === 404) return;
   const found = kind === "containers" ? body.Config.Labels : body.Labels;
   if (!Object.entries(labels(row)).every(([k, v]) => found?.[k] === v))
@@ -34,17 +50,28 @@ async function ours(row: Row, kind: "containers" | "networks" | "volumes", name:
 }
 
 const container = (row: Row, name = dockerName(row)) => ours(row, "containers", name);
+
 const network = (row: Row) => ours(row, "networks", networkName(row));
+
 async function volume(row: Row) {
   const v = await ours(row, "volumes", volumeName(row));
-  if (v && (v.Driver !== "local" || v.Mountpoint !== `${DOCKER_ROOT}/volumes/${volumeName(row)}/_data` || Object.keys(v.Options ?? {}).length))
+  if (
+    v &&
+    (v.Driver !== "local" ||
+      v.Mountpoint !== `${DOCKER_ROOT}/volumes/${volumeName(row)}/_data` ||
+      Object.keys(v.Options ?? {}).length)
+  )
     throw new Refused(409, `the volume for ${row.name} is not a local volume managed by hostd`);
   return v;
 }
 
 export async function directory(row: Row): Promise<string> {
   const v = await volume(row);
-  if (!v) throw new Refused(409, `the volume of database ${row.name} is missing (${volumeName(row)}). Restore it before deploying. Refusing to start an empty database`);
+  if (!v)
+    throw new Refused(
+      409,
+      `the volume of database ${row.name} is missing (${volumeName(row)}). Restore it before deploying. Refusing to start an empty database`,
+    );
   return v.Mountpoint;
 }
 
@@ -74,14 +101,23 @@ async function create(row: Row, service: Service, init?: string[], asRoot = fals
   const [entry, ...args] = init ?? service.command;
   await directory(row); // Docker would silently create a missing volume.
   await docker("POST", `/containers/create?name=${name}`, {
-    Image: row.image, User: asRoot ? "root" : service.user, Entrypoint: [entry], Cmd: args, Env: service.env,
+    Image: row.image,
+    User: asRoot ? "root" : service.user,
+    Entrypoint: [entry],
+    Cmd: args,
+    Env: service.env,
     Labels: { ...labels(row), "avps.revision": revision(row), "avps.setup": setup(service) },
-    StopSignal: service.stopSignal, StopTimeout: 60,
+    StopSignal: service.stopSignal,
+    StopTimeout: 60,
     HostConfig: {
       NetworkMode: init ? "none" : networkName(row),
       Mounts: [{ Type: "volume", Source: volumeName(row), Target: service.mount, VolumeOptions: { NoCopy: true } }],
-      Memory: service.memory, MemorySwap: service.memory, ShmSize: service.sharedMemory, PidsLimit: 256,
-      SecurityOpt: ["no-new-privileges"], CapDrop: ["NET_RAW"],
+      Memory: service.memory,
+      MemorySwap: service.memory,
+      ShmSize: service.sharedMemory,
+      PidsLimit: 256,
+      SecurityOpt: ["no-new-privileges"],
+      CapDrop: ["NET_RAW"],
       RestartPolicy: { Name: init ? "no" : "always" },
       LogConfig: { Type: "json-file", Config: { "max-size": "10m", "max-file": "3" } },
     },
@@ -94,8 +130,13 @@ async function create(row: Row, service: Service, init?: string[], asRoot = fals
 
 async function ensureImage(image: string) {
   if (await imageId(image)) return;
-  try { await downloadImage(image); } catch {
-    throw new Refused(409, `The download of ${image} failed. Check Docker Hub access and free space, then redeploy the same version`);
+  try {
+    await downloadImage(image);
+  } catch {
+    throw new Refused(
+      409,
+      `The download of ${image} failed. Check Docker Hub access and free space, then redeploy the same version`,
+    );
   }
 }
 
@@ -111,10 +152,26 @@ async function pin(row: Row, { holdVolume, service }: Engine) {
       await ensureImage(image);
       const [entry, ...args] = holdVolume;
       await docker("POST", `/containers/create?name=${name}`, {
-        Image: image, User: service.user, Entrypoint: [entry], Cmd: args, Labels: labels(row), StopSignal: "SIGKILL", // it ignores others, and there is nothing to save
+        Image: image,
+        User: service.user,
+        Entrypoint: [entry],
+        Cmd: args,
+        Labels: labels(row),
+        StopSignal: "SIGKILL", // it ignores others, and there is nothing to save
         HostConfig: {
-          NetworkMode: "none", RestartPolicy: { Name: "always" }, CapDrop: ["ALL"], ReadonlyRootfs: true,
-          Mounts: [{ Type: "volume", Source: volumeName(row), Target: service.mount, ReadOnly: true, VolumeOptions: { NoCopy: true } }],
+          NetworkMode: "none",
+          RestartPolicy: { Name: "always" },
+          CapDrop: ["ALL"],
+          ReadonlyRootfs: true,
+          Mounts: [
+            {
+              Type: "volume",
+              Source: volumeName(row),
+              Target: service.mount,
+              ReadOnly: true,
+              VolumeOptions: { NoCopy: true },
+            },
+          ],
         },
       });
       c = await container(row, name);
@@ -162,11 +219,16 @@ async function isolated(row: Row, service?: Service): Promise<Initialize> {
     const id = await create(row, service, command, asRoot);
     await docker("POST", `/containers/${id}/start`, undefined, [304]);
     if (setup) {
-      try { await setup(id); } finally { await stop(row, false, initializer(row)); }
+      try {
+        await setup(id);
+      } finally {
+        await stop(row, false, initializer(row));
+      }
     }
     const { body } = await docker("POST", `/containers/${id}/wait`);
     await stop(row, true, initializer(row));
-    if (body.StatusCode !== 0) throw new Refused(409, `could not initialize ${row.name}. Check free space and try again`);
+    if (body.StatusCode !== 0)
+      throw new Refused(409, `could not initialize ${row.name}. Check free space and try again`);
   };
 }
 
@@ -175,7 +237,11 @@ function open(row: Row) {
   const now = JSON.stringify({ spec: row.spec, image: row.image });
   if (row.opened === now) return;
   row.opened = now;
-  if (!db.query("UPDATE databases SET opened=? WHERE id=? AND image=? AND state='active'").run(row.opened, row.id, row.image).changes)
+  if (
+    !db
+      .query("UPDATE databases SET opened=? WHERE id=? AND image=? AND state='active'")
+      .run(row.opened, row.id, row.image).changes
+  )
     throw new Refused(409, `the settings of ${row.name} changed meanwhile`);
 }
 
@@ -188,7 +254,9 @@ async function settle(row: Row, plan: Engine) {
   if (!old || old.image === row.image) return;
   const last = await container(row, retired(row));
   if (last?.Config.Image === old.image && last.State.Status === "exited" && last.State.ExitCode === 0) return;
-  log(`database ${row.stack}/${row.stage}/${row.name}: ${old.version} did not stop cleanly. Starting it once more before the change`);
+  log(
+    `database ${row.stack}/${row.stage}/${row.name}: ${old.version} did not stop cleanly. Starting it once more before the change`,
+  );
   const before = { ...row, ...old };
   try {
     const { service, started } = configure(JSON.parse(old.spec), old);
@@ -198,8 +266,13 @@ async function settle(row: Row, plan: Engine) {
     await flush(DOCKER_ROOT);
   } catch (e) {
     if (plan.needsCleanStop?.(old.version))
-      throw new Refused(409, `${row.name} must be stopped cleanly on ${old.version} first, and that failed: ${e instanceof Refused ? e.message : "Docker did not run it"}`);
-    log(`database ${row.name}: ${old.version} did not start. Going on, because the new version can repair the files itself`);
+      throw new Refused(
+        409,
+        `${row.name} must be stopped cleanly on ${old.version} first, and that failed: ${e instanceof Refused ? e.message : "Docker did not run it"}`,
+      );
+    log(
+      `database ${row.name}: ${old.version} did not start. Going on, because the new version can repair the files itself`,
+    );
   }
 }
 
@@ -207,8 +280,14 @@ async function start(row: Row, plan: Engine, networkId: string, deploying: boole
   const service = plan.service!;
   let c = await container(row);
   const endpoint = c?.NetworkSettings.Networks[networkName(row)];
-  if (c && (c.Config.Labels["avps.revision"] !== revision(row) || (deploying && c.Config.Labels["avps.setup"] !== setup(service)) || !endpoint ||
-      (endpoint.NetworkID && endpoint.NetworkID !== networkId) || c.HostConfig.RestartPolicy.Name !== "always")) {
+  if (
+    c &&
+    (c.Config.Labels["avps.revision"] !== revision(row) ||
+      (deploying && c.Config.Labels["avps.setup"] !== setup(service)) ||
+      !endpoint ||
+      (endpoint.NetworkID && endpoint.NetworkID !== networkId) ||
+      c.HostConfig.RestartPolicy.Name !== "always")
+  ) {
     await pin(row, plan);
     await step("db-replace", async () => {
       await stop(row, true, retired(row)); // from an earlier attempt; the current one has the volume too
@@ -224,16 +303,18 @@ async function start(row: Row, plan: Engine, networkId: string, deploying: boole
     await stop(row, true, initializer(row));
     open(row);
   }
-  if (!c && row.initialized && plan.upgrade) await step("db-upgrade", async () => {
-    await plan.upgrade!(await directory(row), await isolated(row, service));
-  });
-  const id = c?.Id ?? await step("db-create", () => create(row, service));
+  if (!c && row.initialized && plan.upgrade)
+    await step("db-upgrade", async () => {
+      await plan.upgrade!(await directory(row), await isolated(row, service));
+    });
+  const id = c?.Id ?? (await step("db-create", () => create(row, service)));
   await step("db-retire", () => stop(row, true, retired(row)));
-  if (!c?.State.Running) await step("db-start", async () => {
-    await directory(row);
-    await docker("POST", `/containers/${id}/start`, undefined, [304]);
-    await flush(DOCKER_ROOT);
-  });
+  if (!c?.State.Running)
+    await step("db-start", async () => {
+      await directory(row);
+      await docker("POST", `/containers/${id}/start`, undefined, [304]);
+      await flush(DOCKER_ROOT);
+    });
   return id as string;
 }
 
@@ -248,9 +329,12 @@ export async function isCurrent(row: Row, serving = false) {
   if (!row.image) return true;
   const c = await container(row);
   // Docker calls a container "running" while it keeps crashing.
-  const wanted = c?.Config.Labels["avps.revision"] === revision(row) || (serving && c?.Config.Image === openedBy(row)?.image);
+  const wanted =
+    c?.Config.Labels["avps.revision"] === revision(row) || (serving && c?.Config.Image === openedBy(row)?.image);
   if (!c?.State.Running || c.State.Restarting || !wanted || !(await network(row))?.Internal) return false;
-  try { await plan.verify?.(c.Id, row.password); } catch (e) {
+  try {
+    await plan.verify?.(c.Id, row.password);
+  } catch (e) {
     if (e instanceof Refused) throw e;
     return false; // it does not answer, which a deploy may repair
   }
@@ -268,10 +352,18 @@ export async function hasOldSetup(row: Row) {
  * database next to it.
  */
 export async function assertNoLostData({ stack, stage, name }: Pick<Row, "stack" | "stage" | "name">) {
-  const filters = JSON.stringify({ label: [`avps.stack=${stack}`, `avps.stage=${stage}`, `avps.name=${name}`, "avps.database"] });
+  const filters = JSON.stringify({
+    label: [`avps.stack=${stack}`, `avps.stage=${stage}`, `avps.name=${name}`, "avps.database"],
+  });
   const { body } = await docker("GET", `/volumes?filters=${encodeURIComponent(filters)}`);
-  const lost = (body.Volumes ?? []).map((v: { Name: string }) => v.Name).filter((v: string) => !db.query("SELECT 1 FROM databases WHERE ? = 'avps-db-' || id || '-data'").get(v));
-  if (lost.length) throw new Refused(409, `the server still has data of a database ${name} in this stack and stage, in the Docker volume ${lost.join(", ")}, but hostd does not know it. Was an older copy of hostd.sqlite restored? Restore the newest one. If you do not need that data, remove its container and that volume first`);
+  const lost = (body.Volumes ?? [])
+    .map((v: { Name: string }) => v.Name)
+    .filter((v: string) => !db.query("SELECT 1 FROM databases WHERE ? = 'avps-db-' || id || '-data'").get(v));
+  if (lost.length)
+    throw new Refused(
+      409,
+      `the server still has data of a database ${name} in this stack and stage, in the Docker volume ${lost.join(", ")}, but hostd does not know it. Was an older copy of hostd.sqlite restored? Restore the newest one. If you do not need that data, remove its container and that volume first`,
+    );
 }
 
 /** Repeat the recorded intent. On recovery use the recorded pin, even if a newer hostd offers another one. */
@@ -290,7 +382,7 @@ export async function reconcile(row: Row, deploying: boolean) {
       await stop(row, true, initializer(row));
       await stop(row, erase);
       // Between two containers the old one can be the only one that has the volume.
-      if (erase || await container(row)) await stop(row, true, retired(row));
+      if (erase || (await container(row))) await stop(row, true, retired(row));
     });
     if (erase) {
       await unpin(row, plan);
@@ -310,14 +402,19 @@ export async function reconcile(row: Row, deploying: boolean) {
   const service = plan.service;
   if (row.image) await step("db-image", () => ensureImage(row.image!));
   // That can take minutes. Do not restart anything for a change that was cancelled meanwhile.
-  if (!db.query("SELECT 1 FROM databases WHERE id=? AND spec=? AND image IS ? AND state='active'").get(row.id, row.spec, row.image))
+  if (
+    !db
+      .query("SELECT 1 FROM databases WHERE id=? AND spec=? AND image IS ? AND state='active'")
+      .get(row.id, row.spec, row.image)
+  )
     throw new Refused(409, `the settings of ${row.name} changed meanwhile`);
   if (row.image && !row.opened) open(row);
   const path = await step("db-volume", () => ensureVolume(row, plan));
-  if (!row.initialized && plan.prepare) await step("db-prepare", async () => {
-    if (row.volume_ready) await pin(row, plan);
-    await plan.prepare!(path, await isolated(row, service), row.password);
-  });
+  if (!row.initialized && plan.prepare)
+    await step("db-prepare", async () => {
+      if (row.volume_ready) await pin(row, plan);
+      await plan.prepare!(path, await isolated(row, service), row.password);
+    });
   plan.check(path);
   if (service) {
     const networkId = await step("db-network", () => ensureNetwork(row));
@@ -328,17 +425,19 @@ export async function reconcile(row: Row, deploying: boolean) {
     });
     await unpin(row, plan);
   }
-  if (!row.initialized) await step("db-initialized", async () => {
-    await flush(path);
-    db.query("UPDATE databases SET initialized=1 WHERE id=?").run(row.id);
-  });
+  if (!row.initialized)
+    await step("db-initialized", async () => {
+      await flush(path);
+      db.query("UPDATE databases SET initialized=1 WHERE id=?").run(row.id);
+    });
 }
 
 const bound = (op: Op) => [...new Map(databasesOf(op, specOf(op)).map(({ row }) => [row.id, row])).values()];
 
 /** Before anything of a release is stopped. */
 export async function assertDatabasesReady(op: Op) {
-  for (const row of bound(op)) if (!(await isCurrent(row, true))) throw new Refused(409, `database ${row.name} is not ready. Deploy it first`);
+  for (const row of bound(op))
+    if (!(await isCurrent(row, true))) throw new Refused(409, `database ${row.name} is not ready. Deploy it first`);
 }
 
 /** Without a word about the database itself: an app that comes back must not wait for one that is broken. */

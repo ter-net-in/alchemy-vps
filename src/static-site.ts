@@ -11,6 +11,7 @@ export interface StaticSiteProps {
   /** File in dir to serve with status 404, for example "404.html". */
   notFound?: string;
 }
+
 export interface StaticSiteAttributes {
   url: string;
   domain: string;
