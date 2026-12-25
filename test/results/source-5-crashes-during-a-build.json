@@ -1,0 +1,11 @@
+{
+  "name": "5-crashes-during-a-build",
+  "pass": true,
+  "result": {
+    "hostd-killed-while-building": 8545,
+    "power-loss-while-building": 15274,
+    "hostd-killed-while-sending": 11501,
+    "dockerKilled": "failed, second try works"
+  },
+  "seconds": 75
+}

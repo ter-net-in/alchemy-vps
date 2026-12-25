@@ -1,0 +1,6 @@
+{
+  "name": "7-several-at-once",
+  "pass": true,
+  "result": "same source is built once; two apps in one stack both arrive",
+  "seconds": 22
+}

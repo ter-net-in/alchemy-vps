@@ -1,0 +1,16 @@
+{
+  "name": "2c-other-programs-edit-too",
+  "pass": true,
+  "result": {
+    "whileWriting": "8 of 8 refused",
+    "afterEachCommand": {
+      "kept": 5,
+      "refused": 2
+    },
+    "atRandom": {
+      "kept": 33,
+      "refusedRuns": 7
+    }
+  },
+  "seconds": 176
+}

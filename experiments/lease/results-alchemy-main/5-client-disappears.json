@@ -1,0 +1,8 @@
+{
+  "name": "5-client-disappears",
+  "pass": true,
+  "result": {
+    "bWaitedForSettling": "5 polls"
+  },
+  "seconds": 19
+}

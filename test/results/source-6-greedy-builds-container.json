@@ -1,0 +1,86 @@
+{
+  "name": "6-greedy-builds",
+  "pass": true,
+  "result": {
+    "quiet": {
+      "reads": {
+        "answers": 90,
+        "medianMs": 2,
+        "slowestMs": 23
+      },
+      "writes": {
+        "answers": 87,
+        "medianMs": 4,
+        "slowestMs": 29
+      },
+      "bad": []
+    },
+    "processor": {
+      "reads": {
+        "answers": 237,
+        "medianMs": 2,
+        "slowestMs": 26
+      },
+      "writes": {
+        "answers": 226,
+        "medianMs": 5,
+        "slowestMs": 25
+      },
+      "bad": []
+    },
+    "memory": {
+      "reads": {
+        "answers": 58,
+        "medianMs": 2,
+        "slowestMs": 18
+      },
+      "writes": {
+        "answers": 54,
+        "medianMs": 7,
+        "slowestMs": 22
+      },
+      "bad": []
+    },
+    "hidden-memory": {
+      "reads": {
+        "answers": 121,
+        "medianMs": 3,
+        "slowestMs": 34
+      },
+      "writes": {
+        "answers": 114,
+        "medianMs": 7,
+        "slowestMs": 58
+      },
+      "bad": []
+    },
+    "disk": {
+      "reads": {
+        "answers": 83,
+        "medianMs": 2,
+        "slowestMs": 451
+      },
+      "writes": {
+        "answers": 67,
+        "medianMs": 3,
+        "slowestMs": 504
+      },
+      "bad": []
+    },
+    "normal": {
+      "reads": {
+        "answers": 56,
+        "medianMs": 1,
+        "slowestMs": 7
+      },
+      "writes": {
+        "answers": 55,
+        "medianMs": 2,
+        "slowestMs": 8
+      },
+      "bad": []
+    },
+    "freeMbAfterwards": 5832
+  },
+  "seconds": 57
+}

@@ -1,0 +1,12 @@
+{
+  "name": "4-a-move-that-fails",
+  "pass": true,
+  "result": {
+    "rows": 45,
+    "unhealthy": "not healthy within 2 seconds (/health gives status 500)",
+    "crash": "the new version stopped by itself",
+    "migrate-then-unhealthy": "not healthy within 2 seconds (/health gives status 500)",
+    "migrate-then-crash": "the new version stopped by itself"
+  },
+  "seconds": 16
+}

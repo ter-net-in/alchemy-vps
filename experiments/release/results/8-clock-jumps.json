@@ -1,0 +1,6 @@
+{
+  "name": "8-clock-jumps",
+  "pass": true,
+  "result": "+2 h and -3 h during a health check",
+  "seconds": 10
+}

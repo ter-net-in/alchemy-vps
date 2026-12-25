@@ -1,0 +1,6 @@
+{
+  "name": "15-slow-app",
+  "pass": true,
+  "result": "a release of 20 seconds",
+  "seconds": 22
+}

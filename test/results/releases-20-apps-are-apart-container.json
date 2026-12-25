@@ -1,0 +1,6 @@
+{
+  "name": "20-apps-are-apart",
+  "pass": true,
+  "result": "each app has its own network",
+  "seconds": 11
+}

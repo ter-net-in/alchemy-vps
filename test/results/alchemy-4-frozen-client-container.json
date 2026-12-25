@@ -1,0 +1,8 @@
+{
+  "name": "4-frozen-client",
+  "pass": true,
+  "result": {
+    "rejectedDirectWrites": 18
+  },
+  "seconds": 28
+}

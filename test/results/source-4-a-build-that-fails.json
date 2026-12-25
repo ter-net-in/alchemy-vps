@@ -1,0 +1,6 @@
+{
+  "name": "4-a-build-that-fails",
+  "pass": true,
+  "result": "the old version stays, and the reason is shown",
+  "seconds": 13
+}

@@ -1,0 +1,15 @@
+{
+  "name": "7-random-crashes",
+  "pass": true,
+  "result": {
+    "moved": 9,
+    "stayed": 27,
+    "returned": 9,
+    "keptOurs": 5,
+    "neverAccepted": 0,
+    "crashes": 86,
+    "startedByHand": 0,
+    "rows": 283
+  },
+  "seconds": 309
+}

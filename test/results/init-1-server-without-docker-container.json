@@ -1,0 +1,6 @@
+{
+  "name": "1-server-without-docker",
+  "pass": true,
+  "result": "skipped: this server has Docker and Caddy already; run this one on a fresh VM",
+  "seconds": 0
+}

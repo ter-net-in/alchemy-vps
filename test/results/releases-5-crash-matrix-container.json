@@ -1,0 +1,20 @@
+{
+  "name": "5-crash-matrix",
+  "pass": true,
+  "result": {
+    "cases": 220,
+    "slowestRecoveryMs": {
+      "client": 1440,
+      "kill-hostd": 1790,
+      "kill-caddy": 1650,
+      "kill-docker": 5837,
+      "power-loss": 7684
+    },
+    "appBWhenOnlyClientOrHostdDied": {
+      "requests": 5000,
+      "resetsByCaddyReload": 0
+    },
+    "containersStarted": 419
+  },
+  "seconds": 1245
+}

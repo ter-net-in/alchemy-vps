@@ -1,0 +1,57 @@
+{
+  "name": "alchemy-vps",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deploy apps to a plain VPS with Alchemy",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ter-net-in/alchemy-vps.git"
+  },
+  "keywords": [
+    "alchemy",
+    "effect",
+    "vps",
+    "deploy",
+    "docker",
+    "caddy",
+    "infrastructure-as-code"
+  ],
+  "dependencies": {
+    "tar-stream": "3.3.0"
+  },
+  "devDependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-node": "4.2.1",
+    "@types/bun": "1.4.4",
+    "@types/tar-stream": "3.1.5",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1",
+    "typescript": "5.9.3"
+  },
+  "bin": {
+    "alchemy-vps": "./bin/alchemy-vps.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/start.ts"
+    }
+  },
+  "scripts": {
+    "build": "bun build src/hostd/main.ts --target=bun --outfile=dist/hostd.js",
+    "check": "tsc --noEmit",
+    "prepack": "bun run build"
+  },
+  "peerDependencies": {
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1"
+  },
+  "files": [
+    "bin",
+    "src",
+    "dist/hostd.js",
+    "llms.txt"
+  ]
+}

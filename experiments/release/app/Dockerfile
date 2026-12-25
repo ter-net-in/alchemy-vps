@@ -1,0 +1,8 @@
+FROM oven/bun:1.4.4-slim
+WORKDIR /app
+COPY server.ts .
+ARG VERSION
+ARG BEHAVIOR=good
+ARG SCHEMA=1
+ENV VERSION=$VERSION BEHAVIOR=$BEHAVIOR SCHEMA=$SCHEMA
+CMD ["bun", "server.ts"]

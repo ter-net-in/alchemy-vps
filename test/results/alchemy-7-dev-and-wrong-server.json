@@ -1,0 +1,8 @@
+{
+  "name": "7-dev-and-wrong-server",
+  "pass": true,
+  "result": {
+    "mixedServers": "not run: no second server given"
+  },
+  "seconds": 27
+}

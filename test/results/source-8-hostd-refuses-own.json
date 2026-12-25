@@ -1,0 +1,6 @@
+{
+  "name": "8-hostd-refuses",
+  "pass": true,
+  "result": "no lock, no build; odd names, places and parts are refused",
+  "seconds": 2
+}

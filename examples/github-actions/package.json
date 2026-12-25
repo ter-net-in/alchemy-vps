@@ -1,0 +1,12 @@
+{
+  "name": "hello",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-node": "4.2.1",
+    "alchemy": "2.0.0-beta.88",
+    "alchemy-vps": "file:./vendor/alchemy-vps.tgz",
+    "effect": "4.2.1"
+  }
+}

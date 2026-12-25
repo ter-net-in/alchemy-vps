@@ -1,0 +1,9 @@
+{
+  "name": "10-download-an-image",
+  "pass": true,
+  "result": {
+    "wrongDigest": "the image cannot be downloaded: failed to resolve reference \"docker.io/traefik/whoami@sha256:1111111111111111111111111111111111111111111111111111111111111111\": docker.io/traefik/whoami@sha256:1111111111111111111111111111111111111111111111111111111111111111: not found",
+    "unknownRegistry": "the image cannot be downloaded: failed to resolve reference \"registry.invalid/none@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab\": failed to do request: Head \"https://registry.invalid/v2/none/manifests/sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab\": dial tcp: lookup registry.invalid on 127.0.0.53:53: no such host"
+  },
+  "seconds": 13
+}

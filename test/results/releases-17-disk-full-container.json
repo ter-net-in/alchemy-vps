@@ -1,0 +1,6 @@
+{
+  "name": "17-disk-full",
+  "pass": true,
+  "result": "refused before anything was stopped",
+  "seconds": 4
+}

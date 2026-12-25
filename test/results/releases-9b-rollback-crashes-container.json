@@ -1,0 +1,9 @@
+{
+  "name": "9b-rollback-crashes",
+  "pass": true,
+  "result": {
+    "cases": 18,
+    "containersStarted": 29
+  },
+  "seconds": 106
+}

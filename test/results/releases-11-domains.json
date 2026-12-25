@@ -1,0 +1,6 @@
+{
+  "name": "11-domains",
+  "pass": true,
+  "result": "handwritten sites are safe; moving, failing to move and a broken Caddyfile work",
+  "seconds": 7
+}

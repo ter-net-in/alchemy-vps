@@ -1,0 +1,6 @@
+{
+  "name": "16-upgrade-during-release",
+  "pass": true,
+  "result": "the release finished, the next one waited",
+  "seconds": 10
+}

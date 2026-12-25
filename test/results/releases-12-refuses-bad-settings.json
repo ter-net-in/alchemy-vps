@@ -1,0 +1,8 @@
+{
+  "name": "12-refuses-bad-settings",
+  "pass": true,
+  "result": {
+    "refused": 15
+  },
+  "seconds": 1
+}

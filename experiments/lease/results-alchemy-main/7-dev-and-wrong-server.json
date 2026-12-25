@@ -1,0 +1,6 @@
+{
+  "name": "7-dev-and-wrong-server",
+  "pass": true,
+  "result": "no contact from dev; mismatches changed nothing; planted secret not on the server",
+  "seconds": 16
+}

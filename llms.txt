@@ -1,0 +1,120 @@
+# alchemy-vps
+
+> A provider for Alchemy v2 that deploys container apps, scheduled jobs, static sites and databases to one plain Linux server, with one shared Caddy for HTTPS. The stack is TypeScript with Effect and runs on Bun. A service on the server, `hostd`, keeps the state, the lock and the releases.
+
+This file is for a coding agent that sets up a new project with alchemy-vps, moves a site that already runs on a server, or continues in a project that uses it. Find out first which of the three it is.
+
+**Rules**
+
+- **Ask the user before anything that changes a server**: `init`, `take-over`, `rollback`, `run`, `ci add`, `ci remove`, `stacks --to`, `db delete`, `alchemy deploy`, `alchemy destroy`. First show what will change. For deploys that is `bunx alchemy plan --stage prod`. The `alchemy-vps` commands `init`, `take-over`, `rollback`, `ci` and `stacks --to` print their changes and then ask. Without a terminal they stop there and change nothing. Repeat with `--yes` only after the user agreed to that output. `run` starts a job at once. `db delete` always needs a person in a terminal.
+- **There are no backups.** Say so before real data goes on a server, and ask how it will be backed up.
+- **Secrets**: never print them, commit them, or ask for them in a chat. In the stack, read them with `yield* Config.Redacted("NAME")`. Plain strings in `env` are shown in plans. Never put a secret in a Dockerfile, a build argument or a job's `command`.
+- **Always pass `--stage`**, the same one on the laptop and in CI. Run Alchemy from the same folder of the repository every time: together with the Git remote, that folder identifies the project.
+- **Use the exact `alchemy` and `effect` versions** in the `peerDependencies` of alchemy-vps, and the same `effect` version for `@effect/platform-bun` and `@effect/platform-node`. Do not update them on their own. Do not set `ALCHEMY_VPS_ALLOW_UNTESTED` unless the user accepts the risk.
+- **On the server, leave everything named `avps`** alone: containers, volumes, networks, `/etc/caddy/avps`, `/var/lib/avps`, `/opt/avps`. Change the stack and deploy instead.
+- Alchemy v2 and Effect 4 are betas, and most examples on the web are for older versions. Read the types in `node_modules/alchemy-vps/src` and `node_modules/alchemy`.
+
+**A new project**
+
+1. Ask for the server (`user@host`), the domain, whether the app keeps files, and whether it needs a database. The domain's DNS must point to the server, and ports 80 and 443 must be open.
+2. Install. The package is not on npm yet, so pack a copy into the project: clone `https://github.com/ter-net-in/alchemy-vps` elsewhere, then run `bun install && bun pm pack --filename <project>/vendor/alchemy-vps.tgz` there. Copy the dependencies from the example's `package.json`, run `bun install`, and commit `vendor` and `bun.lock`.
+3. Prepare the server. If it already has Docker: `bunx alchemy-vps init deploy@example.com`. For a new, empty Ubuntu 24.04 or Debian 13: `bunx alchemy-vps init root@203.0.113.10 --blank`. Never use `--blank` on a server that is in use. The first connection to an unknown server needs a person in a terminal, to confirm its SSH key. `init` prints the `serverId`.
+4. Write a `Dockerfile` and a `.dockerignore` that starts with `*` and lists only what the image needs. The app listens on `0.0.0.0`, not on `localhost`, and answers its health path with a 2xx or 3xx status.
+5. Write `alchemy.run.ts`:
+
+```ts
+import * as Alchemy from "alchemy";
+import * as Vps from "alchemy-vps";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+
+const box = Vps.host({
+  ssh: process.env.VPS_SSH ?? "deploy@example.com", // CI has its own user
+  serverId: "vps_00000000", // printed by init
+});
+
+export default Alchemy.Stack(
+  "Notes",
+  { providers: box.providers(), state: box.state() },
+  Effect.gen(function* () {
+    const db = yield* Vps.Database("db", { version: "18.7" }); // Postgres; an exact version, in quotes
+
+    const web = yield* Vps.App("web", {
+      source: { context: "." }, // built on the server; or { image: "ghcr.io/acme/web@sha256:..." }
+      domain: "example.com", // leave out for a private app
+      redirectFrom: ["www.example.com"],
+      port: 3000,
+      health: "/health",
+      strategy: "replace", // the only one: about a second of maintenance page per release
+      volumes: [{ name: "data", path: "/data", sqlite: ["app.sqlite"] }],
+      env: { LOG: "info", TOKEN: yield* Config.Redacted("TOKEN") },
+      databases: { DATABASE_URL: db.name }, // the server fills in the address and the login
+      networks: ["backend"], // reachable at http://web:3000 for apps with the same network
+      memory: "512m",
+    });
+
+    yield* Vps.Job("cleanup", {
+      source: { context: "." },
+      command: ["bun", "cleanup.ts"],
+      schedule: "0 3 * * *", // UTC unless timeZone is set
+      databases: { DATABASE_URL: db.name },
+    });
+
+    yield* Vps.StaticSite("docs", { dir: "./docs/dist", domain: "docs.example.com", notFound: "404.html" });
+
+    return { url: web.url };
+  }),
+);
+```
+
+6. The user sets `ALCHEMY_STATE_PASSPHRASE` to a long random text and keeps it in a password manager. Without it the saved state cannot be read. Set the app's own secrets in the environment too.
+7. Run `bunx alchemy plan --stage prod`, show it, and after a yes `bunx alchemy deploy --stage prod`.
+8. Check with `bunx alchemy-vps status deploy@example.com` and by opening the site. Look at the page itself: Caddy answers an unknown site with an empty page and status 200.
+9. For GitHub Actions, copy the example's workflow, then run `bunx alchemy-vps ci add deploy@example.com <name>` and follow the `gh` commands that it prints. That key can deploy to and read the data of every app on the server, so the branch needs protection.
+
+**Move a site that already runs on the server**
+
+This works for a site that runs in one Docker container with a published port, behind a Caddy on the same server. That Caddy is installed on the server itself, or runs in a container with `network_mode: host`. The site must have a Caddy block for one name that passes everything to that port, and its data must be in Docker volumes that no other container uses. Everything else is refused, and nothing changes. Then fix the reason first, or start as a new project and copy the data by hand.
+
+1. Look, without changing anything: how the container starts (Compose file, environment, volumes, port), its Caddy block, and what deploys it today. Read the names of its settings, not the secret values.
+2. Tell the user what will happen: Caddy may have to restart once, the site shows a maintenance page during the move, and there is a way back. Suggest a quiet hour and a copy of the data.
+3. Run `init`. If Caddy runs in a container, it may print lines to add to the Compose file, and starting that container again interrupts all its sites for a moment. A Caddy that is installed on the server itself needs `--host-caddy`.
+4. Write the Dockerfile and the stack as above. Use the same domain, port and volume paths, and set `strategy: "replace"`. Compare every setting with the running container, because differences show only after the move. Leave `alsoAt` and `redirectFrom` for a later deploy.
+5. Run `bunx alchemy-vps take-over deploy@example.com shop.example.com`. It shows what it found and what the app needs, including parts of the Caddy block that do not move along, such as `encode` or `header`. After a yes, the site still runs in its old container.
+6. Turn off the old deploy. Otherwise it can start the old container again next to the new one.
+7. The first `alchemy deploy` does the move: maintenance page, stop, copy the data, start, check, open. If something fails, the old container comes back.
+8. Check the data, sign-in and email with the user. To go back: `take-over … --undo`, which takes the new data along. Keep the old container and volume for a while. `take-over … --finish` ends the way back and prints the commands that delete them. Deleting is the user's decision.
+
+**Continue in a project that uses it**
+
+1. Read `alchemy.run.ts`, the workflow and `package.json`. Then look at what is live: `bunx alchemy-vps status <server>` and `bunx alchemy plan --stage <stage>`. Both only read.
+2. An unchanged project has an empty plan. If not, somebody rolled back or deployed another version. Ask before you deploy over it.
+3. Names are identities. Renaming a volume, database, app, stack or stage in the code starts an empty one, and the old data stays behind under the old name. Moving a domain to another resource takes two deploys: remove it, deploy, add it, deploy.
+4. Removing an app, job or database from the stack keeps its data on the server. Remove a database from `databases` of every app and job before you remove the database itself.
+5. Raising a database's minor version restarts it, and going back is refused. Another major version needs a new database and a dump.
+
+**When something goes wrong**
+
+- A deploy fails: the old version is live again. The error shows the command that reads the failed release's log: `bunx alchemy-vps logs <server> --stack S --stage T <name> --release N`.
+- Go back to an earlier version: `bunx alchemy-vps rollback <server> --stack S --stage T <name>`. Volumes and databases keep their newest data.
+- "Somebody else is deploying": wait and try again. Never work around the lock.
+- The versions do not match: install the ones from the message.
+- The stack name belongs to another project: check that you run in the right folder and with the right Git remote. Do not take the name over unless the user confirms that both are the same project.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/README.md): every resource and command, with examples and limits
+- [Databases](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/docs/databases.md): supported versions, connection limits, loading a dump, updates
+- [How it works](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/docs/spec.md): releases, crashes, volumes, networks, Caddy, moving a site, an empty server, stack names
+
+## Examples
+
+- [Stack](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/examples/github-actions/alchemy.run.ts): an app with a SQLite file
+- [package.json](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/examples/github-actions/package.json): the exact versions to install
+- [Workflow](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/examples/github-actions/.github/workflows/deploy.yml): deploy from GitHub Actions
+- [.dockerignore](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/examples/github-actions/.dockerignore) and [Dockerfile](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/examples/github-actions/Dockerfile)
+
+## Optional
+
+- [Audit](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/docs/audit.md): problems found, and known limits
+- [Contributing](https://raw.githubusercontent.com/ter-net-in/alchemy-vps/main/CONTRIBUTING.md): only for changing alchemy-vps itself

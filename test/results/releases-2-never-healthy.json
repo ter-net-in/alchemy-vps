@@ -1,0 +1,15 @@
+{
+  "name": "2-never-healthy",
+  "pass": true,
+  "result": {
+    "downtimeMs": [
+      5049,
+      928,
+      4928,
+      950
+    ],
+    "rows": 22,
+    "healthDeadlineMs": 4000
+  },
+  "seconds": 25
+}

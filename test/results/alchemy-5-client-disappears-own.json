@@ -1,0 +1,8 @@
+{
+  "name": "5-client-disappears",
+  "pass": true,
+  "result": {
+    "polledWhileBusy": 6
+  },
+  "seconds": 39
+}

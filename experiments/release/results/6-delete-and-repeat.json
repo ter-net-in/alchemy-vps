@@ -1,0 +1,8 @@
+{
+  "name": "6-delete-and-repeat",
+  "pass": true,
+  "result": {
+    "rows": 10
+  },
+  "seconds": 20
+}

@@ -1,0 +1,11 @@
+{
+  "name": "2-read-only-commands",
+  "pass": true,
+  "result": [
+    "plan --stage prod",
+    "deploy --dry-run --stage prod",
+    "state list",
+    "state read Test/prod/api"
+  ],
+  "seconds": 7
+}

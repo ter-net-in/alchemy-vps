@@ -1,0 +1,6 @@
+{
+  "name": "3-files-change-while-waiting",
+  "pass": true,
+  "result": "both a first deploy and an update stop",
+  "seconds": 7
+}

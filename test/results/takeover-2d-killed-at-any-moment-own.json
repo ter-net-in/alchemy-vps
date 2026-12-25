@@ -1,0 +1,13 @@
+{
+  "name": "2d-killed-at-any-moment",
+  "pass": true,
+  "result": {
+    "whole": 394,
+    "interrupted": {
+      "not begun": 10,
+      "preparing": 19,
+      "waiting": 1
+    }
+  },
+  "seconds": 113
+}

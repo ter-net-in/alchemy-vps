@@ -1,0 +1,8 @@
+node_modules
+.alchemy
+.env*
+experiments/*/work
+experiments/release/results/*.log
+test/results/*.log
+dist
+test/work

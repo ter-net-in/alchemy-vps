@@ -1,0 +1,96 @@
+name: Alchemy update
+on:
+  schedule:
+    - cron: "23 5 * * 2"
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: Test even the current release and skip all writes
+        type: boolean
+        default: false
+
+concurrency: { group: alchemy-update, cancel-in-progress: false }
+permissions: {}
+jobs:
+  resolve:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read }
+    outputs:
+      digest: ${{ steps.candidate.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: npm install -g bun@1.3.13
+      - id: candidate
+        env: { REHEARSE: "${{ inputs.rehearse }}" }
+        run: bun test/updates/resolve.ts
+      - if: steps.candidate.outputs.digest != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/proposal.json
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # Treat this whole runner as compromised. No secrets, persisted credentials or shared caches.
+  test:
+    needs: resolve
+    if: needs.resolve.outputs.digest != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # a test that fails runs three times
+    permissions: { contents: read }
+    env:
+      VM_IP: 127.0.0.1
+      PROPOSAL_DIGEST: ${{ needs.resolve.outputs.digest }}
+      REHEARSE: ${{ inputs.rehearse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: pinned, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: candidate, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proposal.json
+          path: ${{ runner.temp }}/proposed
+          skip-decompress: true
+      - run: npm install -g bun@1.3.13 && bun install --frozen-lockfile --ignore-scripts
+        working-directory: pinned
+      - run: bash test/this-machine.sh
+        working-directory: pinned
+      - run: bun test/updates/check.ts
+        working-directory: pinned
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/result.txt
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # Only the base checkout and Node built-ins run here. Never evaluate or unpack the test result.
+  report:
+    needs: [resolve, test]
+    if: "!inputs.rehearse && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: write, issues: write, pull-requests: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proposal.json
+          path: ${{ runner.temp }}/proposed
+          skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: result.txt
+          path: ${{ runner.temp }}/tested
+          skip-decompress: true
+      - run: node --experimental-strip-types test/updates/report.ts
+        env:
+          PROPOSAL_DIGEST: ${{ needs.resolve.outputs.digest }}
+          GITHUB_TOKEN: ${{ github.token }}

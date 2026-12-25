@@ -1,0 +1,6 @@
+{
+  "name": "3-host-key",
+  "pass": true,
+  "result": "an unknown or changed key stops init when nobody can confirm it",
+  "seconds": 0
+}

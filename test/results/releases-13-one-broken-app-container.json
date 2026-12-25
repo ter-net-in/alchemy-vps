@@ -1,0 +1,6 @@
+{
+  "name": "13-one-broken-app",
+  "pass": true,
+  "result": "the other app keeps working, and a new release repairs the broken one",
+  "seconds": 6
+}

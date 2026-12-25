@@ -1,0 +1,6 @@
+{
+  "name": "9-clock-jumps",
+  "pass": true,
+  "result": "a jump of +2 h kept the lock; -3 h did not keep a dead one",
+  "seconds": 19
+}

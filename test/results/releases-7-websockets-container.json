@@ -1,0 +1,23 @@
+{
+  "name": "7-websockets",
+  "pass": true,
+  "result": {
+    "normal": {
+      "sockets": 20,
+      "releases": 5,
+      "drops": 200,
+      "dropsPerSocketPerRelease": 2,
+      "slowestReconnectMs": 14,
+      "openAtEnd": 20
+    },
+    "withDelay": {
+      "sockets": 20,
+      "releases": 5,
+      "drops": 0,
+      "dropsPerSocketPerRelease": 0,
+      "slowestReconnectMs": 0,
+      "openAtEnd": 20
+    }
+  },
+  "seconds": 20
+}

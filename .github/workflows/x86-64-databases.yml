@@ -1,0 +1,38 @@
+# Every supported series of every database on an x86-64 server, mostly for its memory limits: a server with more processors
+# needs more than our own test machines show. By hand, or by pushing to the branch x86-64-databases.
+name: x86-64 databases
+on:
+  workflow_dispatch:
+  push: { branches: [x86-64-databases] }
+permissions: { contents: read }
+concurrency: { group: "x86-64-databases", cancel-in-progress: true }
+jobs:
+  versions:
+    runs-on: ubuntu-24.04
+    outputs: { list: "${{ steps.list.outputs.list }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g bun@1.3.13
+      - id: list
+        run: bun -e 'import { tested } from "./src/hostd/engines/versions.ts"; console.log("list=" + JSON.stringify(Object.entries(tested).flatMap(([engine, all]) => all.map((version) => ({ engine, version })))))' >> "$GITHUB_OUTPUT"
+  test:
+    needs: versions
+    name: ${{ matrix.database.engine }} ${{ matrix.database.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { database: "${{ fromJSON(needs.versions.outputs.list) }}" } }
+    env: { VM_IP: 127.0.0.1, DB_ENGINE: "${{ matrix.database.engine }}", DB_VERSION: "${{ matrix.database.version }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g bun@1.3.13 && bun install --frozen-lockfile
+      - run: bash test/this-machine.sh
+      - run: bash test/prepare.sh 3600000 >/dev/null && bun test/database-versions.ts 1 && bun test/databases.ts 13
+      # MySQL below 8.0.16 has no arm64 build and does not upgrade its own system tables.
+      - { run: bun test/database-versions.ts 4, if: matrix.database.version == '8.0.46', env: { DB_FROM: 8.0.11, DB_VERSION: 8.0.15 } }
+      - run: |
+          set +e
+          sudo journalctl -u avps-hostd -n 80 --no-pager -o cat | cut -c1-400
+          docker ps -a
+          sudo dmesg | grep -i -A3 'out of memory\|oom-kill' | tail -20
+          for c in $(docker ps -aq --filter label=avps.database); do docker logs --tail 60 $c 2>&1 | cut -c1-300; done
+        if: ${{ failure() }}

@@ -1,0 +1,8 @@
+{
+  "name": "3-lease-released",
+  "pass": true,
+  "result": {
+    "freeAfterKillMs": 6535
+  },
+  "seconds": 16
+}

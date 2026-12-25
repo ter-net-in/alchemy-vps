@@ -1,0 +1,11 @@
+{
+  "name": "1-deploy-from-a-dockerfile",
+  "pass": true,
+  "result": {
+    "printed": [
+      "[16:10:09.804] INFO: [api] sending 4 files to the server",
+      "[16:10:09.809] INFO: [api] sent 2 kB; building"
+    ]
+  },
+  "seconds": 18
+}

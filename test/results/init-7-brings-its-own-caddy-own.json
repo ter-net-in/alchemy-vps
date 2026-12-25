@@ -1,0 +1,6 @@
+{
+  "name": "7-brings-its-own-caddy",
+  "pass": true,
+  "result": "8 setups refused; starts, comes back and is replaced",
+  "seconds": 58
+}

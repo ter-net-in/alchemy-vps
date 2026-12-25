@@ -1,0 +1,8 @@
+{
+  "name": "3-schema-change-then-fail",
+  "pass": true,
+  "result": {
+    "rows": 44
+  },
+  "seconds": 26
+}

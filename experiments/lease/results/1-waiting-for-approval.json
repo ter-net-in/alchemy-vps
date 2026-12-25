@@ -1,0 +1,12 @@
+{
+  "name": "1-waiting-for-approval",
+  "pass": true,
+  "result": {
+    "waitedMs": 18000,
+    "bRequests": [
+      "/identity 200",
+      "/lease 409"
+    ]
+  },
+  "seconds": 24
+}

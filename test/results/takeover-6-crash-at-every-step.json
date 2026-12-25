@@ -1,0 +1,16 @@
+{
+  "name": "6-crash-at-every-step",
+  "pass": true,
+  "result": {
+    "cases": 172,
+    "startedByHand": 6,
+    "rows": 656,
+    "slowestRecoveryMs": {
+      "kill-hostd": 1925,
+      "kill-caddy": 2579,
+      "kill-docker": 3844,
+      "power-loss": 2555
+    }
+  },
+  "seconds": 1187
+}

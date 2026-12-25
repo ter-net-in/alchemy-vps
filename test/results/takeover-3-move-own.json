@@ -1,0 +1,9 @@
+{
+  "name": "3-move",
+  "pass": true,
+  "result": {
+    "rows": 49,
+    "siteDownMs": 1557
+  },
+  "seconds": 30
+}

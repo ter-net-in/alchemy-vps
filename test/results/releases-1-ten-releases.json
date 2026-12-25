@@ -1,0 +1,28 @@
+{
+  "name": "1-ten-releases",
+  "pass": true,
+  "result": {
+    "controlSlowestMs": 5,
+    "downtimeMs": [
+      1127,
+      1100,
+      1123,
+      1103,
+      1104
+    ],
+    "downtimeWithOpenRequestMs": [
+      2722,
+      2703,
+      2663,
+      2705,
+      2662
+    ],
+    "rows": 100,
+    "appBRequests": 576,
+    "appBErrors": 0,
+    "appBResetsByCaddyReload": 0,
+    "appAErrorsOtherThanMaintenance": 0,
+    "containersStarted": 12
+  },
+  "seconds": 47
+}

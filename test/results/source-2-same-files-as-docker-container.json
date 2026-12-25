@@ -1,0 +1,8 @@
+{
+  "name": "2-same-files-as-docker",
+  "pass": true,
+  "result": {
+    "files": 14
+  },
+  "seconds": 1
+}

@@ -1,0 +1,9 @@
+{
+  "name": "4-undo-while-b-releases",
+  "pass": true,
+  "result": [
+    "b commits while a is being undone",
+    "a is undone while b is under maintenance"
+  ],
+  "seconds": 37
+}

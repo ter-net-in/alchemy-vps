@@ -1,0 +1,10 @@
+{
+  "name": "9-rollback",
+  "pass": true,
+  "result": {
+    "releases": 8,
+    "rows": 24,
+    "containersStarted": 11
+  },
+  "seconds": 18
+}

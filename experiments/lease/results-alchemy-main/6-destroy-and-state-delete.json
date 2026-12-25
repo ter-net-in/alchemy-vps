@@ -1,0 +1,6 @@
+{
+  "name": "6-destroy-and-state-delete",
+  "pass": true,
+  "result": "refused 4 times, allowed on free stages",
+  "seconds": 12
+}

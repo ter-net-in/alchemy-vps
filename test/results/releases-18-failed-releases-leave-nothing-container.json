@@ -1,0 +1,6 @@
+{
+  "name": "18-failed-releases-leave-nothing",
+  "pass": true,
+  "result": "volumes stay as they were",
+  "seconds": 11
+}

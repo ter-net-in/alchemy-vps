@@ -1,0 +1,14 @@
+{
+  "name": "5b-random-crashes",
+  "pass": true,
+  "result": {
+    "rounds": 60,
+    "old": 54,
+    "new": 6,
+    "neverAccepted": 0,
+    "crashes": 116,
+    "rows": 385,
+    "containersStarted": 112
+  },
+  "seconds": 361
+}
