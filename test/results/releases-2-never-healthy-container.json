@@ -3,13 +3,13 @@
   "pass": true,
   "result": {
     "downtimeMs": [
-      5252,
-      1379,
-      5436,
-      2134
+      5101,
+      1004,
+      5029,
+      1002
     ],
-    "rows": 28,
+    "rows": 24,
     "healthDeadlineMs": 4000
   },
-  "seconds": 33
+  "seconds": 27
 }

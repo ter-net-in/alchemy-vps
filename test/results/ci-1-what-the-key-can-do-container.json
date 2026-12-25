@@ -1,6 +1,0 @@
-{
-  "name": "1-what-the-key-can-do",
-  "pass": true,
-  "result": "reaches hostd; no shell, files, ports, Docker or other keys",
-  "seconds": 18
-}
